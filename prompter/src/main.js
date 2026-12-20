@@ -171,7 +171,7 @@ function renderStart(joinCode) {
         <div class="tiles ${opts.length === 3 ? 'three' : 'two'}">${opts.map(r => `<button class="tile" data-role="${r}"><span class="tile-ic">${icon(ROLE[r][1])}</span><b>${r === 'prompter' && count === 2 ? 'Prompter Pro' : ROLE[r][0]}</b></button>`).join('')}</div>`;
     } else {
       body = `<button class="back" data-back>${icon('chevron-left')}</button>
-        <div class="who"><span class="tile-ic sm">${icon(ROLE[role][1])}</span><b>${role === 'prompter' && count === 2 ? 'Prompter Pro' : ROLE[role][0]}</b><span class="muted">${count} perangkat</span></div>
+        <div class="who"><span class="tile-ic sm">${icon(ROLE[role][1])}</span><b>${role === 'prompter' && count === 2 ? 'Prompter Pro' : ROLE[role][0]}</b>${desk ? '' : `<span class="muted">${count} perangkat</span>`}</div>
         ${joinCode ? `<button class="btn primary wide" id="go">${icon('arrow-right')} Masuk ${C.esc(joinCode)}</button>` : `
         ${last && C.validCode(last) ? `<button class="btn primary wide" id="last">${icon('arrow-right')} ${C.esc(last)}</button>` : ''}
         <button class="btn ${last ? '' : 'primary'} wide" id="create">${icon('plus')} Ruangan baru</button>
@@ -325,7 +325,7 @@ function bindControls(root) {
       t.className = `${t.classList.contains('pb') ? 'pb main' : 'bigbtn'} ${rm ? 'rec' : 'play'} ${recOn || (!rm && s.playing) ? 'on' : ''}`;
       t.innerHTML = rm ? `<i class="recdot-ic"></i>` : icon(s.playing ? 'pause' : 'play');
     });
-    root.querySelectorAll('[data-act="text"]').forEach(t => { t.innerHTML = `${icon(s.playing ? 'pause' : 'play')}<span>Teks</span>`; t.hidden = !recMode() && !recOn; });
+    root.querySelectorAll('[data-act="text"]').forEach(t => { t.innerHTML = t.classList.contains('pb') ? icon(s.playing ? 'pause' : 'play') : `${icon(s.playing ? 'pause' : 'play')}<span>Teks</span>`; t.hidden = !recMode() && !recOn; });
     root.querySelectorAll('[data-out="wpm"]').forEach(w => { w.textContent = s.wpm; });
     root.querySelectorAll('[data-out="font"]').forEach(f => { f.textContent = v.font; });
     root.querySelectorAll('[data-out="cd"]').forEach(f => { f.textContent = s.cd ? s.cd : ''; });
