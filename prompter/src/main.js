@@ -245,6 +245,7 @@ function healthTags(c) {
   const h = (c && c.health) || {};
   const out = [];
   if (h.batt != null) out.push(`<span class="tag ${h.batt < 20 && !h.chg ? 'warn' : ''}">${icon(h.chg ? 'battery-charging' : h.batt < 20 ? 'battery-low' : 'battery')}${h.batt}%</span>`);
+  else if (c && c.ready) out.push(`<span class="tag dim" title="Browser di HP ini tidak memberi tahu sisa baterai">${icon('battery')}—</span>`);
   if (h.free != null) out.push(`<span class="tag ${h.free < 2e9 ? 'warn' : ''}">${icon('hard-drive')}${gb(h.free)}</span>`);
   if (h.mic) out.push(`<span class="tag ${h.ext ? 'ok' : ''}" title="${C.esc(h.mic)}">${icon('mic')}${h.ext ? 'Eksternal' : 'Bawaan'}</span>`);
   return out.join('');
@@ -300,6 +301,13 @@ function markGood(n) {
   const v = !t.good;
   room.sync.update('takes', { [`${t.n}/good`]: v });
   toast(v ? `Take ${t.n} ditandai bagus` : `Tanda take ${t.n} dihapus`);
+}
+function markFlub() {
+  const r = room.st.rec || {};
+  if (!r.on) { toast('Penanda salah ucap dipakai saat merekam'); return; }
+  const ms = Math.max(0, Math.round(room.sync.now() - r.at));
+  room.sync.update('takes', { [`${r.n}/marks/m${ms}`]: ms });
+  toast(`Salah ucap ditandai di ${C.fmtDur(ms)}`);
 }
 function scenesHTML() {
   const sc = room.parsed.scenes;
@@ -364,6 +372,8 @@ function doAct(act, el) {
     case 'cd': return A.setCountdown(s.cd === 0 ? 3 : s.cd === 3 ? 5 : 0);
     case 'script': return openEditor();
     case 'good': return markGood();
+    case 'flub': return markFlub();
+    case 'mirror-quick': room.sync.update('view', { mirror: !v.mirror }); toast(!v.mirror ? 'Cermin aktif' : 'Cermin mati'); return;
     case 'practice': return togglePractice();
     case 'mode-rec': return practice() && togglePractice();
     case 'mode-practice': return !practice() && togglePractice();
@@ -402,7 +412,9 @@ function bindControls(root) {
     root.querySelectorAll('[data-out="font"]').forEach(f => { f.textContent = v.font; });
     root.querySelectorAll('[data-out="cd"]').forEach(f => { f.textContent = s.cd ? s.cd : ''; });
     root.querySelectorAll('[data-act="cd"]').forEach(b => b.classList.toggle('on', !!s.cd));
-    root.querySelectorAll('[data-act="mirror"]').forEach(b => b.classList.toggle('on', !!v.mirror));
+    root.querySelectorAll('[data-act="mirror"],[data-act="mirror-quick"]').forEach(b => b.classList.toggle('on', !!v.mirror));
+    root.querySelectorAll('[data-act="flub"]').forEach(b => { b.hidden = !recOn; });
+    root.querySelectorAll('[data-hide-rec]').forEach(b => { b.hidden = recOn || (b.dataset.act === 'good' && !lastT); });
     root.querySelectorAll('[data-linkbtn]').forEach(b => { b.classList.toggle('on', linkRec()); b.hidden = cameraCount() === 0; });
     const sh = scenesHTML();
     if (sh !== lastScenes) { lastScenes = sh; root.querySelectorAll('[data-scenebox]').forEach(x => { x.innerHTML = sh; }); }
@@ -417,8 +429,8 @@ function bindControls(root) {
     const p = room.pos(now);
     if (pos && !posBusy) pos.value = Math.round(p * 1000);
     root.querySelectorAll('[data-out="left"]').forEach(left => {
-      const cd = C.countdownLeft(s, now);
-      left.textContent = cd > 0 ? `${Math.ceil(cd / 1000)}` : (s.rec && s.rec.on ? `● ${C.fmtDur(now - s.rec.at)}` : `−${C.fmtDur((1 - p) / C.rate(s, room.words) * 1000)}`);
+      const cv = C.cdView(s, now);
+      left.textContent = cv ? (cv.breath ? 'Napas' : `${cv.num}`) : (s.rec && s.rec.on ? `● ${C.fmtDur(now - s.rec.at)}` : `−${C.fmtDur((1 - p) / C.rate(s, room.words) * 1000)}`);
       left.classList.toggle('red', !!(s.rec && s.rec.on));
     });
     raf = requestAnimationFrame(loop);
@@ -430,14 +442,15 @@ function bindControls(root) {
 // ---------- Rekam: cek dulu, lalu mulai ----------
 function precheck() {
   const out = [];
-  const cams = Object.values(room.devices || {}).filter(x => x.role === 'camera');
-  cams.forEach(c => {
+  const cams = Object.entries(room.devices || {}).filter(([, x]) => x.role === 'camera');
+  cams.forEach(([id, c]) => {
     const nm = c.name || 'Kamera', cam = c.cam || {}, h = cam.health || {};
     if (cam.armed === false) return;
     if (!cam.ready) out.push([nm, 'video-off', 'Kamera belum menyala']);
     if (h.free != null && h.free < 2e9) out.push([nm, 'hard-drive', `Memori tinggal ${gb(h.free)}`]);
     if (h.batt != null && h.batt < 20 && !h.chg) out.push([nm, 'battery-low', `Baterai ${h.batt}%`]);
     if (room.opts.needExtMic && cam.ready && !h.ext) out.push([nm, 'mic-off', 'Mikrofon eksternal belum tersambung']);
+    ((room.vision || {})[id] || []).forEach(([ic, t]) => out.push([nm, ic, t]));
   });
   return out;
 }
@@ -464,7 +477,8 @@ async function recordToggle() {
     const sc = room.parsed.scenes[curScene()];
     if (sc && (pos < sc.start - 1e-4 || pos >= sc.end - 0.002)) pos = sc.start;
     if (pos >= 0.999) pos = 0;
-    return room.sync.update('state', { rec: { ...rec, on: true, at: n2, n: (rec.n || 0) + 1, practice: false, scene: curScene() }, playing: true, pos, t: n2 + (s.cd || 0) * 1000 });
+    const breath = Math.max(0, +room.opts.breath || 0) * 1000;
+    return room.sync.update('state', { rec: { ...rec, on: true, at: n2, n: (rec.n || 0) + 1, practice: false, scene: curScene(), breath }, playing: true, pos, t: n2 + (s.cd || 0) * 1000 + breath });
   }
   return room.sync.update('state', { rec: { ...rec, on: false, end: n }, playing: false, pos: room.pos(n), t: n });
 }
@@ -502,7 +516,7 @@ function clapWatch() {
 function keyboard() {
   const h = e => {
     if (e.target.closest('input,textarea,select,[contenteditable]')) return;
-    const map = { ' ': 'main', Enter: 'main', MediaPlayPause: 'main', p: 'text', P: 'text', ArrowUp: 'faster', ArrowDown: 'slower', ArrowLeft: 'back', PageUp: 'back', ArrowRight: 'fwd', PageDown: 'fwd', Home: 'reset', '[': 'para-prev', ']': 'para-next', g: 'good', G: 'good', l: 'practice', L: 'practice' };
+    const map = { ' ': 'main', Enter: 'main', MediaPlayPause: 'main', p: 'text', P: 'text', ArrowUp: 'faster', ArrowDown: 'slower', ArrowLeft: 'back', PageUp: 'back', ArrowRight: 'fwd', PageDown: 'fwd', Home: 'reset', '[': 'para-prev', ']': 'para-next', g: 'good', G: 'good', l: 'practice', L: 'practice', m: 'flub', M: 'flub' };
     const a = map[e.key];
     if (a) { e.preventDefault(); doAct(a); }
   };
@@ -522,7 +536,7 @@ function openEditor() {
   document.body.appendChild(wrap);
   const ta = wrap.querySelector('textarea');
   ta.value = room.script?.text || '';
-  const cnt = () => { const w = C.parseScript(ta.value).words; wrap.querySelector('[data-count]').textContent = `${w} kata · ${C.fmtDur(w / room.st.wpm * 60000)}`; };
+  const cnt = () => { const st = C.scriptStats(ta.value, room.st.wpm); wrap.querySelector('[data-count]').innerHTML = `${st.words} kata · ${C.fmtDur(st.dur)} · ${st.sentences} kalimat${st.longs.length ? ` · <b class="warnt">${st.longs.length} terlalu panjang</b>` : ''}`; };
   cnt(); ta.addEventListener('input', cnt);
   const close = () => wrap.remove();
   wrap.querySelector('[data-x]').onclick = close;
@@ -583,7 +597,7 @@ function renderPrompter() {
     <div class="cd" id="cd" hidden></div>
     <div class="recbadge" id="recbadge" hidden></div>
     <div class="ptools show" id="ptools">
-      <div class="ptop">${header(`<span class="modepill" id="modepill" hidden>${icon('graduation-cap')}Latihan</span><span class="scenepill" id="scenepill" hidden></span><span class="camstats inline" data-camstat></span>`)}</div>
+      <div class="ptop">${header(`<span class="modepill" id="modepill" hidden>${icon('graduation-cap')}Latihan</span><span class="scenepill" id="scenepill" hidden></span><span class="camstats inline" data-camstat></span><button class="ibtn round glass" data-act="mirror-quick" aria-label="Cermin cepat">${icon('flip-horizontal-2')}</button>`)}</div>
       <div class="pbar" id="pbar"></div>
       <div class="pinfo"><span data-out="wpm">130</span> kpm · <span data-out="left"></span></div>
     </div>
@@ -610,7 +624,8 @@ function renderPrompter() {
          <button class="pb" data-act="para-next" aria-label="Paragraf berikutnya">${icon('skip-forward')}</button>
          <span class="pb-sep"></span>
          <button class="pb" data-act="practice" aria-label="Mode latihan">${icon('graduation-cap')}</button>
-         <button class="pb" data-act="good" aria-label="Tandai take bagus">${icon('star')}</button>
+         <button class="pb" data-act="good" data-hide-rec aria-label="Tandai take bagus">${icon('star')}</button>
+         <button class="pb flub" data-act="flub" aria-label="Tandai salah ucap">${icon('flag')}</button>
          <button class="pb" id="more" aria-label="Kendali">${icon('sliders-horizontal')}</button>`
       : `<button class="pb main" data-act="main" aria-label="Mulai"></button>
          <button class="pb" id="more" aria-label="Kendali">${icon('sliders-horizontal')}</button>`;
@@ -663,8 +678,8 @@ function renderPrompter() {
   const tick = () => {
     const now = room.sync.now(), s = room.st;
     tv.tick(drag && drag.cur != null ? drag.cur : (wheelPos != null ? wheelPos : room.pos(now)));
-    const left = C.countdownLeft(s, now);
-    cd.hidden = left <= 0; if (left > 0) cd.textContent = Math.ceil(left / 1000);
+    const cv = C.cdView(s, now);
+    cd.hidden = !cv; if (cv) { cd.classList.toggle('breath', cv.breath); cd.innerHTML = cv.breath ? `<span class="br" style="--f:${cv.frac.toFixed(3)}"></span><small>Tarik napas</small>` : cv.num; }
     const recOn = s.rec && s.rec.on;
     view.classList.toggle('recording', !!recOn);
     rb.hidden = !recOn; if (recOn) rb.textContent = `● ${s.rec.scene >= 0 ? C.sceneLabel(s.rec.scene) + ' ' : ''}T${s.rec.n} · ${C.fmtDur(now - s.rec.at)}`;
@@ -695,8 +710,10 @@ function renderRemote() {
     <div class="remote-info"><span class="val"><b data-out="wpm">130</b><small>kpm</small></span><span class="mini" data-out="left"></span></div>
     <div class="quick">
       <button class="qbtn" data-act="text" aria-label="Teks"></button>
-      <button class="qbtn good" data-act="good" aria-label="Take bagus">${icon('star')}<span>Bagus</span></button>
-      <button class="qbtn" data-act="back" aria-label="Mundur 5 detik">${icon('rotate-ccw')}<span>5 dtk</span></button>
+      <button class="qbtn flub" data-act="flub" aria-label="Tandai salah ucap">${icon('flag')}<span>Salah</span></button>
+      <button class="qbtn good" data-act="good" data-hide-rec aria-label="Take bagus">${icon('star')}<span>Bagus</span></button>
+      <button class="qbtn" data-act="mirror-quick" data-hide-rec aria-label="Cermin">${icon('flip-horizontal-2')}<span>Cermin</span></button>
+      <button class="qbtn" data-act="back" data-hide-rec aria-label="Mundur 5 detik">${icon('rotate-ccw')}<span>5 dtk</span></button>
       <button class="qbtn" id="more" aria-label="Lainnya">${icon('sliders-horizontal')}<span>Lainnya</span></button>
     </div>
     <h2 class="sec">Tersambung</h2>

@@ -554,3 +554,29 @@ body.is-studio{padding:0;height:100dvh;overflow:hidden;--bg:#161618;--card:#2323
 .is-studio .studio{flex:1;min-height:0;height:auto}
 .vt{white-space:nowrap}
 .sbar{padding-top:6px}
+.tag.dim{color:var(--muted)}
+.vwarn{position:absolute;top:44px;right:12px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+.vw{display:inline-flex;align-items:center;gap:6px;background:rgba(255,159,10,.92);color:#000;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700}
+.vw .ic{width:15px;height:15px}
+/* jeda napas */
+.cd.breath{flex-direction:column;gap:3vmin;background:rgba(0,0,0,.35)}
+.cd .br{--f:1;width:22vmin;height:22vmin;border-radius:50%;background:conic-gradient(#fff calc(var(--f)*360deg),rgba(255,255,255,.18) 0);-webkit-mask:radial-gradient(circle,transparent 60%,#000 61%);mask:radial-gradient(circle,transparent 60%,#000 61%);transform:scale(calc(.85 + var(--f)*.15))}
+.cd small{font-size:max(16px,3.2vmin);font-weight:600;font-family:var(--font);letter-spacing:.01em;opacity:.9}
+/* salah ucap */
+.qbtn.flub .ic,.pb.flub .ic,.pillbtn.flub .ic{color:var(--orange,#ff9f0a)}
+.pillbtn.flub{background:rgba(255,159,10,.16)}
+.marks{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.mark{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--orange,#ff9f0a);background:rgba(255,159,10,.14);border-radius:6px;padding:2px 6px;font-variant-numeric:tabular-nums}
+.mark .ic{width:11px;height:11px}
+/* statistik naskah */
+.sstats{padding:4px 12px 8px}
+.statrow{display:flex;gap:6px}
+.statrow span{flex:1;display:flex;flex-direction:column;background:var(--ctl);border-radius:10px;padding:6px 8px;font-size:11px;color:var(--muted)}
+.statrow b{font-size:16px;color:var(--fg);font-variant-numeric:tabular-nums}
+.statrow .warnt b,.warnt{color:var(--orange,#ff9f0a)}
+.longs{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:180px;overflow:auto}
+.longrow{display:flex;gap:8px;text-align:left;align-items:flex-start;padding:6px 8px;border-radius:8px;background:transparent;font-size:12px;line-height:1.35}
+.longrow:hover{background:var(--ctl)}
+.longrow .lw{flex:none;min-width:22px;text-align:center;font-weight:700;color:var(--orange,#ff9f0a);font-variant-numeric:tabular-nums}
+.longrow .lt{color:var(--fg)}
+.pane-f{flex-wrap:wrap;row-gap:2px}.pane-f span{white-space:nowrap}

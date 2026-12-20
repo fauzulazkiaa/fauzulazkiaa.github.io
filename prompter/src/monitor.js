@@ -170,3 +170,44 @@ export function createScopes(histC, waveC, video) {
   draw();
   return { destroy() { alive = false; clearTimeout(t); } };
 }
+
+// Cek gambar sebelum rekam: terang wajah dan ketajaman.
+// Memakai deteksi wajah bawaan browser jika ada, jika tidak memakai area tengah atas (posisi wajah umum).
+let fd = null;
+try { if ('FaceDetector' in window) fd = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 }); } catch { fd = null; }
+const ac = document.createElement('canvas');
+const ax = ac.getContext('2d', { willReadFrequently: true });
+export async function analyzeFrame(video, blur = 0) {
+  if (!video || video.readyState < 2 || !video.videoWidth) return null;
+  const W = 192, H = Math.max(2, Math.round(W * video.videoHeight / video.videoWidth));
+  ac.width = W; ac.height = H;
+  ax.filter = blur ? `blur(${blur}px)` : 'none';
+  ax.drawImage(video, 0, 0, W, H);
+  let box = null;
+  if (fd) {
+    try {
+      const f = await fd.detect(ac);
+      if (f && f[0]) { const b = f[0].boundingBox; box = { x: b.x, y: b.y, w: b.width, h: b.height }; }
+    } catch { fd = null; }
+  }
+  const face = !!box;
+  if (!box) box = H > W ? { x: W * 0.25, y: H * 0.18, w: W * 0.5, h: H * 0.35 } : { x: W * 0.3, y: H * 0.15, w: W * 0.4, h: H * 0.55 };
+  const x0 = Math.max(1, Math.floor(box.x)), y0 = Math.max(1, Math.floor(box.y));
+  const x1 = Math.min(W - 2, Math.ceil(box.x + box.w)), y1 = Math.min(H - 2, Math.ceil(box.y + box.h));
+  if (x1 - x0 < 6 || y1 - y0 < 6) return null;
+  const d = ax.getImageData(0, 0, W, H).data;
+  const L = (x, y) => { const i = (y * W + x) * 4; return 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; };
+  let n = 0, sum = 0, sum2 = 0, clip = 0, lap = 0, lap2 = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const v = L(x, y);
+    sum += v; sum2 += v * v; n++;
+    if (v > 247) clip++;
+    const l = 4 * v - L(x - 1, y) - L(x + 1, y) - L(x, y - 1) - L(x, y + 1);
+    lap += l; lap2 += l * l;
+  }
+  const mean = sum / n, varL = Math.max(1, sum2 / n - mean * mean);
+  const varLap = lap2 / n - (lap / n) ** 2;
+  // Ketajaman relatif terhadap kontras, supaya tidak tertipu cahaya.
+  const sharp = varLap / varL;
+  return { mean, clip: clip / n, sharp, contrast: Math.sqrt(varL), face };
+}

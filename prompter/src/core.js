@@ -29,7 +29,7 @@ export function posAt(state, now, words, smooth = true) {
   return clamp(base + dt * rate(state, words), 0, 1);
 }
 
-export const DEFAULT_OPTS = { family: 'sans', lh: 1.3, margin: 6, theme: 'wb', flipV: false, dim: true, smooth: true, autoStop: true, clap: true, autoSend: true, needExtMic: false };
+export const DEFAULT_OPTS = { family: 'sans', lh: 1.3, margin: 6, theme: 'wb', flipV: false, dim: true, smooth: true, autoStop: true, clap: true, autoSend: true, needExtMic: false, breath: 3 };
 export const THEMES = { wb: ['#ffffff', '#000000', 'Putih'], yb: ['#ffd60a', '#000000', 'Kuning'], gb: ['#7CFC9A', '#000000', 'Hijau'], bw: ['#000000', '#ffffff', 'Terang'] };
 export const FAMILIES = { sans: ['-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter Tight",system-ui,sans-serif', 'Sans'], serif: ['"New York","Iowan Old Style",Georgia,serif', 'Serif'], mono: ['"SF Mono",ui-monospace,Menlo,monospace', 'Mono'], round: ['"SF Pro Rounded",ui-rounded,"Nunito",system-ui,sans-serif', 'Rounded'] };
 
@@ -79,6 +79,23 @@ export function sceneAt(scenes, p) {
 }
 export const sceneLabel = (i) => i >= 0 ? `A${i + 1}` : '';
 
+// Hitung mundur dan jeda napas. Jeda napas (rec.breath ms) ada di akhir hitung mundur saat merekam.
+export function cdView(state, now) {
+  const left = countdownLeft(state, now);
+  if (left <= 0) return null;
+  const br = state.rec && state.rec.on ? (state.rec.breath || 0) : 0;
+  if (br > 0 && left <= br) return { breath: true, frac: left / br, left };
+  return { breath: false, num: Math.ceil((left - br) / 1000), left };
+}
+// Statistik naskah: kata, durasi, kalimat, kalimat terlalu panjang untuk satu napas.
+export function scriptStats(text, wpm = 130, longWords = 22) {
+  const body = (text || '').split('\n').filter(l => !/^\s*(\/\/|#)/.test(l)).join('\n').replace(/\[\s*jeda\s*\]/gi, '.');
+  const sentences = body.split(/(?<=[.!?…])\s+|\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(x => /\S/.test(x));
+  const lens = sentences.map(x => (x.match(/\S+/g) || []).length).filter(n => n > 0);
+  const words = lens.reduce((a, b) => a + b, 0);
+  const longs = sentences.filter(x => (x.match(/\S+/g) || []).length > longWords).map(x => ({ text: x, words: (x.match(/\S+/g) || []).length }));
+  return { words, dur: words / (wpm || 130) * 60000, sentences: lens.length, avg: lens.length ? words / lens.length : 0, longs };
+}
 export function countdownLeft(state, now) {
   if (!state || !state.playing) return 0;
   return Math.max(0, (state.t || 0) - now);

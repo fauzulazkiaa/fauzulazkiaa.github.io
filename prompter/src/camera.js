@@ -508,7 +508,7 @@ export function renderCamera(room, ui) {
     const thumb = await makeThumb(blob).catch(() => '');
     const take = { id: `${Date.now()}-${recN}-${room.id}`, n: recN, scene: recScene, room: room.code, at: recStart, dur, type, name, size: blob.size, blob, thumb, saved: false, sent: false };
     try { await S.putTake(take); } catch { memTakes.unshift(take); }
-    room.sync.update('takes', { [recN]: { n: recN, dur, at: recStart, by: room.name, size: blob.size, scene: recScene } });
+    room.sync.update('takes', { [`${recN}/n`]: recN, [`${recN}/dur`]: dur, [`${recN}/at`]: recStart, [`${recN}/by`]: room.name, [`${recN}/size`]: blob.size, [`${recN}/scene`]: recScene });
     refreshThumb();
     readHealth();
     setTimeout(pump, 800);
@@ -688,8 +688,7 @@ export function renderCamera(room, ui) {
       const el = $('#lvl'); el.style.width = (lv * 100).toFixed(0) + '%'; el.classList.toggle('hot', lv > 0.9);
     }
     const s = room.st;
-    const left = C.countdownLeft(s, now);
-    const cd = $('#cd'); cd.hidden = left <= 0; if (left > 0) cd.textContent = Math.ceil(left / 1000);
+    const cv = C.cdView(s, now), cd = $('#cd'); cd.hidden = !cv; if (cv) { cd.classList.toggle('breath', cv.breath); cd.innerHTML = cv.breath ? `<span class="br" style="--f:${cv.frac.toFixed(3)}"></span>` : cv.num; }
     if (showText) ctin.style.transform = `translate3d(0,${(-room.pos(now) * tmax).toFixed(1)}px,0)`;
     raf = requestAnimationFrame(tick);
   };

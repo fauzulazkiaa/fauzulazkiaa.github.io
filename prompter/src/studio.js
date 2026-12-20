@@ -3,7 +3,7 @@
 import * as C from './core.js';
 import { createViewer } from './rtc.js';
 import * as S from './store.js';
-import { createMonitor, createScopes, BUILTIN, genLut, parseCube } from './monitor.js';
+import { createMonitor, createScopes, BUILTIN, genLut, parseCube, analyzeFrame } from './monitor.js';
 
 const pref = (k, d) => localStorage.getItem('prompter:studio:' + k) ?? d;
 const setPref = (k, v) => localStorage.setItem('prompter:studio:' + k, v);
@@ -32,7 +32,9 @@ export function renderStudio(room, ui) {
     </div>
     <div class="sbar-r">
       <button class="pillbtn" data-act="text" aria-label="Teks" title="P"></button>
+      <button class="pillbtn flub" data-act="flub" aria-label="Tandai salah ucap" title="M">${icon('flag')}Salah</button>
       <button class="pillbtn" data-act="good" aria-label="Take bagus" title="G">${icon('star')}Bagus</button>
+      <button class="tbtn sm" data-act="mirror-quick" aria-label="Cermin cepat" title="Cermin">${icon('flip-horizontal-2')}</button>
       <button class="checkpill" id="checkpill" aria-label="Cek sebelum rekam"></button>
     </div>
     <input class="scrub" type="range" data-in="pos" min="0" max="1000" value="0" aria-label="Posisi">
@@ -45,6 +47,7 @@ export function renderStudio(room, ui) {
         <input type="file" id="file" accept=".txt,text/plain" hidden></div>
       <textarea id="ed" spellcheck="false" placeholder="Tulis naskah…&#10;&#10;# Pembuka&#10;Halo semua…&#10;&#10;# Isi&#10;// catatan arahan&#10;Kalimat berikutnya. [JEDA]"></textarea>
       <div class="pane-f muted small"><span id="scount"></span><span># adegan · // catatan · [JEDA]</span></div>
+      <div class="sstats" id="sstats"></div>
       <div class="pane-h"><b>${icon('list-video')}Adegan</b></div>
       <div class="scenelist" id="scenelist"></div>
     </aside>
@@ -65,6 +68,7 @@ export function renderStudio(room, ui) {
           <input type="file" id="lutfile" accept=".cube" hidden>
         </div>
         <span class="vhint">${icon('crosshair')}Klik gambar untuk fokus</span>
+        <div class="vwarn" id="vwarn"></div>
       </div>
       <div class="strip" id="strip"></div>
       <div class="scopes">
@@ -122,7 +126,20 @@ export function renderStudio(room, ui) {
   // ---------- Naskah ----------
   const ed = $('#ed'), sstat = $('#sstat'), scount = $('#scount');
   let typing = null;
-  const count = () => { const w = C.parseScript(ed.value).words; scount.textContent = `${w} kata · ${C.fmtDur(w / room.st.wpm * 60000)}`; };
+  const count = () => {
+    const st = C.scriptStats(ed.value, room.st.wpm);
+    scount.textContent = `${st.words} kata · ${C.fmtDur(st.dur)}`;
+    const box = $('#sstats');
+    box.innerHTML = `<div class="statrow"><span><b>${st.sentences}</b>kalimat</span><span><b>${st.avg ? st.avg.toFixed(1) : '0'}</b>kata/kalimat</span><span class="${st.longs.length ? 'warnt' : ''}"><b>${st.longs.length}</b>terlalu panjang</span></div>` +
+      (st.longs.length ? `<div class="longs">${st.longs.slice(0, 6).map((l, i) => `<button class="longrow" data-long="${i}" title="Pilih kalimat ini di naskah"><span class="lw">${l.words}</span><span class="lt">${C.esc(l.text.length > 90 ? l.text.slice(0, 90) + '…' : l.text)}</span></button>`).join('')}${st.longs.length > 6 ? `<span class="muted small">dan ${st.longs.length - 6} lagi</span>` : ''}<p class="muted small">Lebih dari 22 kata biasanya tidak muat satu napas. Pecah jadi dua kalimat.</p></div>` : '');
+    box.querySelectorAll('[data-long]').forEach(b => b.onclick = () => {
+      const l = st.longs[+b.dataset.long], words = l.text.split(' ').slice(0, 4);
+      const re = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
+      const m = re.exec(ed.value); if (!m) return;
+      ed.focus(); ed.setSelectionRange(m.index, Math.min(ed.value.length, m.index + l.text.length + 8));
+      const lh = parseFloat(getComputedStyle(ed).lineHeight) || 20; ed.scrollTop = Math.max(0, ed.value.slice(0, m.index).split('\n').length * lh - ed.clientHeight / 3);
+    });
+  };
   const fromRoom = () => { if (typing || document.activeElement === ed) return; const t = room.script?.text ?? ''; if (t !== ed.value) ed.value = t; count(); };
   fromRoom(); onCleanup(room.sub('script', fromRoom)); onCleanup(room.sub('state', count));
   ed.addEventListener('input', () => {
@@ -367,6 +384,40 @@ export function renderStudio(room, ui) {
     const tb = box.querySelector('[data-torch]'); if (tb) tb.onclick = () => send(sel, { torch: !now.torch });
   }
   syncCams(); onCleanup(room.sub('devices', syncCams));
+  // ---------- Cek wajah: gelap, terlalu terang, kurang tajam ----------
+  room.vision = {};
+  const vstate = {};
+  async function visionTick() {
+    const ids = camIds();
+    const out = {};
+    for (const id of ids) {
+      const d = (room.devices || {})[id] || {};
+      if (!d.cam || !d.cam.ready) continue;
+      const v = id === sel ? vv : tiles[id] && tiles[id].querySelector('video');
+      let r = null;
+      try { r = await analyzeFrame(v); } catch {}
+      if (!r) continue;
+      const st = vstate[id] = vstate[id] || { dark: 0, bright: 0, soft: 0, peak: [] };
+      const now = Date.now();
+      st.peak = st.peak.filter(p => now - p.t < 120000); st.peak.push({ t: now, v: r.sharp });
+      const peak = Math.max(...st.peak.map(p => p.v));
+      const isDark = r.mean < 70, isBright = r.clip > 0.2;
+      const isSoft = r.contrast > 8 && (r.sharp < 0.004 || (peak > 0.012 && r.sharp < peak * 0.35));
+      st.dark = isDark ? st.dark + 1 : 0; st.bright = isBright ? st.bright + 1 : 0; st.soft = isSoft ? st.soft + 1 : 0;
+      const w = [];
+      if (st.dark >= 3) w.push(['sun-dim', 'Wajah terlalu gelap']);
+      if (st.bright >= 3) w.push(['sun', 'Wajah terlalu terang']);
+      if (st.soft >= 3) w.push(['focus', 'Wajah kurang tajam, coba ketuk untuk fokus']);
+      if (w.length) out[id] = w;
+    }
+    const before = JSON.stringify(room.vision);
+    room.vision = out;
+    if (JSON.stringify(out) !== before) room.emit('vision');
+    const vw = $('#vwarn');
+    if (vw) vw.innerHTML = (out[sel] || []).map(([ic, t]) => `<span class="vw">${icon(ic)}${C.esc(t)}</span>`).join('');
+  }
+  const visT = setInterval(() => { visionTick().catch(() => {}); }, 1000);
+  onCleanup(() => { clearInterval(visT); room.vision = {}; });
   // Gambar ulang inspector saat data kamera berubah (tidak saat slider sedang digeser).
   onCleanup(room.sub('devices', () => { if (!camPaneBusy) drawCamPane(); }));
 
@@ -402,7 +453,7 @@ export function renderStudio(room, ui) {
         const files = inbox.filter(f => f.n === t.n);
         return `<div class="take ${t.good ? 'good' : ''}">
           <button class="star" data-good="${t.n}" aria-label="Tandai bagus">${icon('star')}</button>
-          <div class="tk"><b>${t.scene >= 0 ? C.sceneLabel(t.scene) + ' · ' : ''}Take ${t.n}</b><span class="muted small">${C.fmtDur(t.dur)} · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}${t.sent ? ' · terkirim' : ''}</span></div>
+          <div class="tk"><b>${t.scene >= 0 ? C.sceneLabel(t.scene) + ' · ' : ''}Take ${t.n}</b><span class="muted small">${C.fmtDur(t.dur)} · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}${t.sent ? ' · terkirim' : ''}</span>${marksOf(t).length ? `<span class="marks">${marksOf(t).map(ms => `<span class="mark" title="Salah ucap">${icon('flag')}${C.fmtDur(ms)}</span>`).join('')}</span>` : ''}</div>
           <div class="tkf">${files.map(f => `<button class="fbtn" data-play="${C.esc(f.id)}" title="Putar ${C.esc(f.name)}">${icon('play')}${C.esc((f.by || '').slice(0, 10))}</button><button class="ibtn sm" data-dl="${C.esc(f.id)}" title="Unduh">${icon('download')}</button>`).join('')}</div>
           <input class="note" data-note="${t.n}" placeholder="Catatan" value="${C.esc(t.note || '')}"></div>`;
       }).join('') : (live ? '' : `<div class="empty">${icon('clapperboard')}<span>Belum ada take</span></div>`)}</div>
@@ -423,10 +474,11 @@ export function renderStudio(room, ui) {
     const ci = box.querySelector('#clearinbox');
     if (ci) ci.onclick = async () => { if (!confirm('Hapus semua file take dari Mac ini? File di HP tetap ada.')) return; for (const f of inbox) await S.delInbox(f.id).catch(() => {}); memInbox.length = 0; drawTakes(); };
     box.querySelector('#csv').onclick = () => {
-      const rows = [['Adegan', 'Take', 'Durasi', 'Bagus', 'Catatan', 'Waktu'].join(','), ...meta.slice().reverse().map(t => [t.scene >= 0 ? C.sceneLabel(t.scene) : '', t.n, C.fmtDur(t.dur), t.good ? 'ya' : '', `"${(t.note || '').replace(/"/g, '""')}"`, new Date(t.at).toLocaleString('id-ID')].join(','))].join('\n');
+      const rows = [['Adegan', 'Take', 'Durasi', 'Bagus', 'Salah di', 'Catatan', 'Waktu'].join(','), ...meta.slice().reverse().map(t => [t.scene >= 0 ? C.sceneLabel(t.scene) : '', t.n, C.fmtDur(t.dur), t.good ? 'ya' : '', `"${marksOf(t).map(C.fmtDur).join(' ')}"`, `"${(t.note || '').replace(/"/g, '""')}"`, new Date(t.at).toLocaleString('id-ID')].join(','))].join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows], { type: 'text/csv' })); a.download = `take-${room.code}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     };
   }
+  function marksOf(t) { return Object.values((t && t.marks) || {}).filter(x => typeof x === 'number').sort((a, b) => a - b); }
   function playFile(f) {
     const u = URL.createObjectURL(f.blob);
     const w = document.createElement('div');
@@ -453,7 +505,7 @@ export function renderStudio(room, ui) {
         <div class="setrow"><span>${icon('audio-lines')}Bunyi clap di awal take</span>${tog('clap', o.clap)}</div>
         <div class="setrow"><span>${icon('send')}Kirim take ke Mac otomatis</span>${tog('autoSend', o.autoSend)}</div>
       </div>
-      <p class="muted small pad">Clap berbunyi dari ${camIds().length ? 'Studio' : 'perangkat ini'} sekitar 1 detik setelah rekam mulai, supaya audio semua kamera mudah disamakan saat editing. Baterai hanya terbaca di Chrome Android.</p>`;
+      <p class="muted small pad">Wajah dicek tiap detik dari gambar pratinjau: terlalu gelap, terlalu terang, atau kurang tajam. Clap berbunyi dari Studio sekitar 1 detik setelah rekam mulai. Sisa baterai hanya terbaca di Chrome Android, iPhone tidak memberikannya ke browser.</p>`;
     $('#pane-rec').querySelectorAll('[data-optt]').forEach(b => b.onclick = () => room.setOpt(b.dataset.optt, !room.opts[b.dataset.optt]));
     const cp = $('#checkpill');
     cp.className = 'checkpill ' + (list.length ? 'warn' : 'ok');
@@ -461,7 +513,7 @@ export function renderStudio(room, ui) {
     cp.hidden = !cams.length;
   }
   $('#checkpill').onclick = () => showTab('rec');
-  drawRec(); ['devices', 'opts'].forEach(k => onCleanup(room.sub(k, drawRec)));
+  drawRec(); ['devices', 'opts', 'vision'].forEach(k => onCleanup(room.sub(k, drawRec)));
 
   // ---------- Tampilan dan gerak ----------
   const segO = (key, items, cur, kind = 'opt') => `<div class="seg">${items.map(([v, label]) => `<button data-${kind}="${key}" data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${label}</button>`).join('')}</div>`;
@@ -493,11 +545,12 @@ export function renderStudio(room, ui) {
         <div class="setrow"><span>${icon('chevrons-up')}Mulai halus</span>${tog('smooth', o.smooth)}</div>
         <div class="setrow"><span>${icon('square')}Berhenti di akhir</span>${tog('autoStop', o.autoStop)}</div>
         <div class="setrow"><span>${icon('timer')}Hitung mundur</span>${segO('cd', [[0, 'Tanpa'], [3, '3'], [5, '5'], [10, '10']], s.cd, 'state')}</div>
+        <div class="setrow"><span>${icon('wind')}Jeda napas saat rekam</span>${segO('breath', [[0, 'Tanpa'], [2, '2 dtk'], [3, '3 dtk'], [5, '5 dtk']], o.breath == null ? 3 : o.breath)}</div>
         <div class="setrow"><span>${icon('link')}Tombol utama ikut merekam</span><button class="switch ${localStorage.getItem('prompter:linkRec') !== '0' ? 'on' : ''}" data-act="link" role="switch"></button></div>
       </div>
-      <p class="muted small pad">Penanda [JEDA] menghentikan teks, rekaman tetap jalan. Saat satu adegan dipilih, teks dan rekaman berhenti di akhir adegan itu.</p>
+      <p class="muted small pad">Jeda napas memberi hening sebentar setelah hitung mundur, sebelum teks bergerak, supaya awal take bersih untuk dipotong. Penanda [JEDA] menghentikan teks, rekaman tetap jalan. Saat satu adegan dipilih, teks dan rekaman berhenti di akhir adegan itu.</p>
       <div class="pane-h"><b>${icon('keyboard')}Tombol keyboard</b></div>
-      <div class="keys"><span><kbd>Spasi</kbd>Rekam</span><span><kbd>P</kbd>Teks</span><span><kbd>↑↓</kbd>Kecepatan</span><span><kbd>←→</kbd>5 detik</span><span><kbd>[ ]</kbd>Paragraf</span><span><kbd>G</kbd>Take bagus</span><span><kbd>L</kbd>Latihan</span></div>`;
+      <div class="keys"><span><kbd>Spasi</kbd>Rekam</span><span><kbd>P</kbd>Teks</span><span><kbd>↑↓</kbd>Kecepatan</span><span><kbd>←→</kbd>5 detik</span><span><kbd>[ ]</kbd>Paragraf</span><span><kbd>G</kbd>Take bagus</span><span><kbd>L</kbd>Latihan</span><span><kbd>M</kbd>Salah ucap</span></div>`;
     bindSettings($('#pane-motion'));
     const lk = $('#pane-motion').querySelector('[data-act="link"]');
     if (lk) lk.onclick = () => { ui.doAct('link'); drawMotion(); };
