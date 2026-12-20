@@ -77,8 +77,9 @@ export function makeActions(sync, getState, getWords) {
 }
 
 export function uid() {
-  let id = localStorage.getItem('prompter:id');
-  if (!id) { id = Math.random().toString(36).slice(2, 10); localStorage.setItem('prompter:id', id); }
+  // Per tab, supaya dua tab di satu laptop tetap terhitung dua perangkat.
+  let id = sessionStorage.getItem('prompter:id');
+  if (!id) { id = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('prompter:id', id); }
   return id;
 }
 
