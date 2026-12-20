@@ -83,7 +83,7 @@ h2{font-weight:500;font-size:20px;margin:26px 0 12px;letter-spacing:-.01em}
 
 /* Prompter */
 body.is-prompter{padding:0;overflow:hidden;overscroll-behavior:none}
-.prompter{position:fixed;inset:0;background:#000;touch-action:none;user-select:none;-webkit-user-select:none}
+.prompter-view{position:fixed;inset:0;background:#000;touch-action:none;user-select:none;-webkit-user-select:none}
 .stage{position:absolute;inset:0;overflow:hidden}
 .stage.mirror{transform:scaleX(-1)}
 .text{will-change:transform;padding-left:max(6vw,env(safe-area-inset-left));padding-right:max(6vw,env(safe-area-inset-right));font-weight:600;line-height:1.32;letter-spacing:-.005em;max-width:1200px;margin:0 auto}
@@ -109,23 +109,6 @@ body.is-prompter{padding:0;overflow:hidden;overscroll-behavior:none}
 .peek-t p{margin:0 0 .7em}
 .peek-line{position:absolute;left:0;right:0;top:40%;border-top:1px solid rgba(255,59,48,.6)}
 .remote .card{margin-top:22px}
-
-/* Kamera */
-body.is-camera{padding:0;overflow:hidden}
-.camera{position:fixed;inset:0;background:#000}
-.camera video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.camera video.selfie{transform:scaleX(-1)}
-.cam-top{position:absolute;top:0;left:0;right:0;padding-top:env(safe-area-inset-top);background:linear-gradient(#000a,#0000)}
-.cam-bottom{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-around;padding:20px 16px calc(24px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000b)}
-.recbtn{width:78px;height:78px;border-radius:50%;border:4px solid #fff;background:transparent;display:flex;align-items:center;justify-content:center;padding:0}
-.recbtn i{width:60px;height:60px;border-radius:50%;background:var(--red);transition:all .2s}
-.recording .recbtn i{width:30px;height:30px;border-radius:8px}
-.recbadge{position:absolute;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:var(--red);color:#fff;border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px}
-.cam-msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;background:#000c}
-.takes{position:absolute;left:12px;right:12px;bottom:calc(132px + env(safe-area-inset-bottom));max-height:40vh;overflow:auto;background:rgba(10,10,10,.92);border:1px solid var(--line);border-radius:18px;padding:12px}
-.takes-h{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}
-.take{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #1a1a1a}
-.take:first-of-type{border-top:0}
 
 /* Modal naskah */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;z-index:50}
@@ -156,3 +139,80 @@ body.is-studio .bar{border-bottom:1px solid var(--line)}
 .tn{font-weight:600}
 .note{flex-basis:100%;background:#050505;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px}
 [hidden]{display:none!important}
+
+/* Status & tombol */
+.conn.bad{color:#ff6b61}.conn.bad::before{background:var(--red)}
+.banner.bad{border-color:#4a1512;background:#170807;color:#ff8b82}
+.red{color:var(--red)}
+.ver{margin-top:24px}
+.grid3{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:10px}
+.btn.big.rec{background:var(--red);border-color:var(--red);color:#fff}
+.btn.big.rec.on{background:#111;color:#ff6b61;border-color:var(--red)}
+.camstats{display:flex;flex-direction:column;gap:6px}
+.camstats:empty{display:none}
+.camstat{font-size:14px;color:#9fe0a9;border:1px solid #173d1d;background:#07140a;border-radius:12px;padding:8px 12px}
+.camstat.rec{color:#fff;background:var(--red);border-color:var(--red)}
+.role.on{border-color:var(--fg)}
+
+/* Prompter: tombol di layar */
+.ptools{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .25s}
+.ptools.show{opacity:1}
+.ptools.show .ptop,.ptools.show .pbar{pointer-events:auto}
+.ptop{position:absolute;top:0;left:0;right:0;padding-top:env(safe-area-inset-top);background:linear-gradient(#000d,#0000)}
+.pbar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;background:rgba(20,20,20,.88);border:1px solid #2a2a2a;border-radius:999px;padding:8px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.pb{width:48px;height:48px;border-radius:50%;border:0;background:#1c1c1c;font-size:22px;display:flex;align-items:center;justify-content:center}
+.pb.main{width:auto;min-width:92px;padding:0 16px;border-radius:999px;background:#fff;color:#000;font-size:16px;font-weight:600}
+.pb.main.rec{background:var(--red);color:#fff}
+.pinfo{position:absolute;left:0;right:0;bottom:calc(82px + env(safe-area-inset-bottom));text-align:center;font-size:12px;color:var(--muted)}
+.recdot{position:absolute;top:calc(60px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:var(--red);color:#fff;border-radius:999px;padding:4px 12px;font-weight:600;font-size:14px;pointer-events:none}
+
+/* Kamera */
+body.is-camera{padding:0;overflow:hidden;overscroll-behavior:none}
+.cam{position:fixed;inset:0;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none}
+.cam video#v{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cam video.selfie{transform:scaleX(-1)}
+.cam-grid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,transparent calc(33.33% - .5px),rgba(255,255,255,.35) 33.33%,transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.35) 66.66%,transparent calc(66.66% + .5px)),linear-gradient(to bottom,transparent calc(33.33% - .5px),rgba(255,255,255,.35) 33.33%,transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.35) 66.66%,transparent calc(66.66% + .5px))}
+.cam-top{position:absolute;top:0;left:0;right:0;padding-top:env(safe-area-inset-top);background:linear-gradient(#000c,#0000)}
+.cam-status{position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%)}
+.rec-time{font-variant-numeric:tabular-nums;font-weight:600;font-size:15px;background:rgba(0,0,0,.5);border-radius:8px;padding:3px 10px}
+.recording .rec-time{background:var(--red)}
+.cam-chips{position:absolute;top:calc(96px + env(safe-area-inset-top));left:0;right:0;display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 10px}
+.pill{border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.45);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;letter-spacing:.02em;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.pill.on{background:#ffd60a;color:#000;border-color:#ffd60a}
+.meter{width:70px;height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden;display:inline-block}
+.meter i{display:block;height:100%;width:0;background:#34c759;transition:width .06s}
+.meter i.hot{background:var(--red)}
+.lenses{position:absolute;left:0;right:0;bottom:calc(150px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:8px}
+.lens{min-width:44px;height:44px;border-radius:999px;border:0;background:rgba(0,0,0,.5);font-size:14px;font-weight:600;padding:0 10px}
+.lens.on{color:#ffd60a;background:rgba(0,0,0,.75)}
+.exp{position:absolute;right:14px;top:30%;height:40%;display:flex;flex-direction:column;align-items:center;gap:8px}
+.exp input{writing-mode:vertical-lr;direction:rtl;height:100%;accent-color:#ffd60a}
+.focus-ring{position:fixed;width:76px;height:76px;margin:-38px 0 0 -38px;border:2px solid #ffd60a;border-radius:6px;pointer-events:none;animation:fr .3s ease}
+@keyframes fr{from{transform:scale(1.4);opacity:0}to{transform:scale(1);opacity:1}}
+.cam-bottom{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;padding:18px 28px calc(28px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000c)}
+.thumb{width:56px;height:56px;border-radius:12px;border:2px solid rgba(255,255,255,.8);background:#111;overflow:hidden;position:relative;padding:0}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb span{position:absolute;right:2px;bottom:2px;background:#000a;border-radius:6px;font-size:11px;padding:0 5px}
+.thumb.empty{opacity:.5}
+.roundbtn{width:56px;height:56px;border-radius:50%;border:0;background:rgba(255,255,255,.16);font-size:24px}
+.recbtn{width:80px;height:80px;border-radius:50%;border:4px solid #fff;background:transparent;display:flex;align-items:center;justify-content:center;padding:0}
+.recbtn i{width:64px;height:64px;border-radius:50%;background:var(--red);transition:all .2s}
+.recording .recbtn i{width:30px;height:30px;border-radius:8px}
+.cam-msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;background:#000d}
+.cam-text{position:absolute;left:12px;right:12px;top:calc(140px + env(safe-area-inset-top));height:26vh;overflow:hidden;background:rgba(0,0,0,.55);border-radius:16px;pointer-events:none}
+.cam-text-in{padding:0 14px;font-size:22px;font-weight:600;line-height:1.3}
+.cam-text-in p{margin:0 0 .6em}
+.cd.small{font-size:22vmin;background:rgba(0,0,0,.35)}
+.gallery{max-height:88dvh;overflow:auto}
+.gitem{display:flex;gap:12px;padding:10px 0;border-top:1px solid #1a1a1a}
+.gitem:first-child{border-top:0}
+.gthumb{width:72px;height:96px;flex:none;border-radius:10px;border:0;background:#111;overflow:hidden;position:relative;padding:0}
+.gthumb img{width:100%;height:100%;object-fit:cover}
+.gthumb span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;text-shadow:0 1px 6px #000}
+.ginfo{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.gact{display:flex;gap:8px;margin-top:4px;flex-wrap:wrap}
+.player{align-items:center}
+.playwrap{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+.playwrap video{max-width:100%;max-height:82dvh;border-radius:12px;background:#000}
+select{background:#151515;border:1px solid var(--line);border-radius:10px;padding:8px;max-width:60%}
+.camtile.rec{border-color:var(--red)}

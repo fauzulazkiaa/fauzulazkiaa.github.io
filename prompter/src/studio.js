@@ -4,10 +4,8 @@ import { createViewer } from './rtc.js';
 
 export function renderStudio(room, ui) {
   const { app, onCleanup, bindControls, devicesHTML, header, keyboard } = ui;
-  room.role = 'studio';
-  room.setPresence({ role: 'studio', name: room.name });
-  document.body.className = 'is-studio';
-  app.innerHTML = `${header('<span class="muted small keys">Spasi mulai/jeda · ↑↓ kecepatan · ←→ mundur/maju · R rekam · G tandai take bagus</span>')}
+    document.body.className = 'is-studio';
+  app.innerHTML = `${header('<span class="muted small keys">Spasi rekam/mulai · P jeda teks · ↑↓ kecepatan · ←→ mundur/maju · G tandai take bagus</span>')}
   <main class="studio">
     <section class="col script-col">
       <div class="col-h"><b>Naskah</b><span class="muted small" id="sstat"></span></div>
@@ -28,12 +26,7 @@ export function renderStudio(room, ui) {
       <div id="devs"></div>
     </section>
   </main>`;
-  ui.onCleanup(() => {});
-  const hdr = app.querySelector('header');
-  hdr.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => ui.goRole(''));
-  const conn = hdr.querySelector('[data-conn]');
-  const updConn = () => { const n = Object.keys(room.devices || {}).length; conn.className = 'conn ' + (room.connected ? 'ok' : 'off'); conn.textContent = room.connected ? `${n} perangkat` : 'Menyambung…'; };
-  updConn(); onCleanup(room.sub('devices', updConn)); onCleanup(room.sub('conn', updConn));
+  ui.bindHeader(app);
   C.keepAwake(true);
   keyboard();
 
@@ -87,15 +80,22 @@ export function renderStudio(room, ui) {
   const cams = app.querySelector('#cams');
   const viewer = window.RTCPeerConnection ? createViewer(room) : null;
   const tiles = {};
+  const setTileStatus = (el, dev) => {
+    const c = dev.cam || {};
+    const n = el.querySelector('.cam-name');
+    n.innerHTML = `${c.rec ? '<b class="red">● REC</b> ' : ''}${C.esc(dev.name || 'Kamera')}${c.ready ? ' · ' + C.esc(c.fmt || '') : ' · kamera belum terbuka'}`;
+    el.classList.toggle('rec', !!c.rec);
+  };
   const syncCams = () => {
     const d = room.devices || {};
     const camIds = Object.keys(d).filter(id => d[id].role === 'camera');
     Object.keys(tiles).forEach(id => { if (!camIds.includes(id)) { viewer && viewer.stop(id); tiles[id].remove(); delete tiles[id]; } });
     camIds.forEach(id => {
-      if (tiles[id]) { tiles[id].querySelector('.cam-name').textContent = d[id].name || 'Kamera'; return; }
+      if (tiles[id]) { setTileStatus(tiles[id], d[id]); return; }
       const el = document.createElement('div');
       el.className = 'camtile';
-      el.innerHTML = `<video playsinline muted autoplay></video><div class="cam-name">${C.esc(d[id].name || 'Kamera')}</div><div class="cam-st">Menyambung…</div><button class="chip" data-re>Sambung ulang</button>`;
+      el.innerHTML = `<video playsinline muted autoplay></video><div class="cam-name"></div><div class="cam-st">Menyambung…</div><button class="chip" data-re>Sambung ulang</button>`;
+      setTileStatus(el, d[id]);
       cams.appendChild(el);
       tiles[id] = el;
       const v = el.querySelector('video'), st = el.querySelector('.cam-st');
@@ -126,7 +126,7 @@ export function renderStudio(room, ui) {
     tbox.innerHTML = live + (rows.length ? rows.map(t => `<div class="take ${t.good ? 'good' : ''}">
       <button class="star" data-good="${t.n}" aria-label="Tandai take bagus">${t.good ? '★' : '☆'}</button>
       <span class="tn">Take ${t.n}</span><span class="muted small">${C.fmtDur(t.dur)} · ${C.esc(t.by || '')} · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
-      <input class="note" data-note="${t.n}" placeholder="Catatan" value="${C.esc(t.note || '')}"></div>`).join('') : (live ? '' : '<p class="muted small">Belum ada take. Rekam dari HP berperan Kamera atau tekan R.</p>'));
+      <input class="note" data-note="${t.n}" placeholder="Catatan" value="${C.esc(t.note || '')}"></div>`).join('') : (live ? '' : '<p class="muted small">Belum ada take. Tekan Spasi atau tombol Rekam untuk merekam dari HP Kamera.</p>'));
     tbox.querySelectorAll('[data-good]').forEach(b => b.onclick = () => { const n = b.dataset.good; room.sync.update('takes', { [`${n}/good`]: !(room.takes[n] && room.takes[n].good) }); });
     tbox.querySelectorAll('[data-note]').forEach(i => i.onchange = () => room.sync.update('takes', { [`${i.dataset.note}/note`]: i.value.slice(0, 200) }));
   };
@@ -145,7 +145,6 @@ export function renderStudio(room, ui) {
   // Tombol tambahan Studio
   const keys = e => {
     if (e.target.closest('input,textarea,select')) return;
-    if (e.key === 'r' || e.key === 'R') { const b = app.querySelector('[data-act="rec"]'); if (b && !b.hidden) { e.preventDefault(); b.click(); } }
     if (e.key === 'g' || e.key === 'G') { const t = takeRows()[0]; if (t) room.sync.update('takes', { [`${t.n}/good`]: !t.good }); }
   };
   window.addEventListener('keydown', keys);

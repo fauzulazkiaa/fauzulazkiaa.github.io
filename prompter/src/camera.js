@@ -1,0 +1,406 @@
+// Peran Kamera: rekam dari browser, galeri take, lensa, format, mikrofon, meter suara.
+import * as C from './core.js';
+import { startCameraShare } from './rtc.js';
+import * as S from './store.js';
+
+const RES = { '720': [1280, 720], '1080': [1920, 1080], '2160': [3840, 2160] };
+const RES_LABEL = { '720': '720p', '1080': '1080p', '2160': '4K' };
+const BITRATE = { '720': 8e6, '1080': 16e6, '2160': 45e6 };
+const pref = (k, d) => localStorage.getItem('prompter:cam:' + k) ?? d;
+const setPref = (k, v) => localStorage.setItem('prompter:cam:' + k, v);
+
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  const opts = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  return opts.find(t => MediaRecorder.isTypeSupported(t)) || '';
+}
+
+function lensOf(label) {
+  const l = (label || '').toLowerCase();
+  if (/ultra|ultra lebar|ultrawide/.test(l)) return { key: 'uw', name: '0.5×', order: 0 };
+  if (/tele/.test(l)) return { key: 'tele', name: 'Tele', order: 3 };
+  if (/triple|dual|ganda|tiga/.test(l)) return { key: 'auto', name: 'Auto', order: 2 };
+  if (/front|depan|user|facing front/.test(l)) return null;
+  return { key: 'wide', name: '1×', order: 1 };
+}
+
+export function renderCamera(room, ui) {
+  const { app, onCleanup, recordToggle, mainAction, headerHTML, bindHeader } = ui;
+  const joinedAt = room.sync.now();
+  let facing = pref('facing', 'environment');
+  let res = pref('res', '1080');
+  let fps = +pref('fps', '30');
+  let lensId = pref('lens', '');
+  let micId = pref('mic', '');
+  let grid = pref('grid', '1') === '1';
+  let showText = pref('text', '0') === '1';
+  let stream = null, rec = null, chunks = [], recStart = 0, recN = 0, torchOn = false, zoomVal = 1;
+  let caps = {}, audioCtx = null, analyser = null, meterSrc = null;
+  const mime = pickMime();
+
+  app.innerHTML = `
+  <div class="cam">
+    <video id="v" playsinline muted autoplay></video>
+    <div class="cam-grid" id="grid"></div>
+    <div class="focus-ring" id="ring" hidden></div>
+    <div class="cam-text" id="ctext" hidden><div class="cam-text-in" id="ctextin"></div></div>
+    <div class="cd small" id="cd" hidden></div>
+    <div class="cam-top">
+      ${headerHTML()}
+    </div>
+    <div class="cam-status">
+      <span class="rec-time" id="rtime">00:00</span>
+    </div>
+    <div class="cam-chips">
+      <button class="pill" id="fmt"></button>
+      <button class="pill" id="gridb">Grid</button>
+      <button class="pill" id="textb">Teks</button>
+      <button class="pill" id="torch" hidden>Lampu</button>
+      <span class="meter" title="Level suara"><i id="lvl"></i></span>
+    </div>
+    <div class="cam-msg" id="msg" hidden></div>
+    <div class="lenses" id="lenses"></div>
+    <div class="exp" id="exp" hidden><span>☀</span><input type="range" id="expr"></div>
+    <div class="cam-bottom">
+      <button class="thumb" id="gal" aria-label="Galeri take"><img id="gimg" alt=""><span id="gcount"></span></button>
+      <button class="recbtn" id="rec" aria-label="Rekam"><i></i></button>
+      <button class="roundbtn" id="flip" aria-label="Ganti kamera depan atau belakang">⇄</button>
+    </div>
+  </div>`;
+  document.body.className = 'is-camera';
+  C.keepAwake(true);
+  bindHeader(app);
+  S.persist();
+  const $ = s => app.querySelector(s);
+  const v = $('#v'), msg = $('#msg'), camEl = $('.cam');
+
+  const showMsg = (t, btn, fn) => {
+    msg.hidden = !t;
+    msg.innerHTML = t ? `<p>${t}</p>${btn ? `<button class="btn primary" id="retry">${btn}</button>` : ''}` : '';
+    const r = msg.querySelector('#retry'); if (r) r.onclick = fn || start;
+  };
+  const updChips = () => {
+    $('#fmt').textContent = `${RES_LABEL[res]} · ${fps}`;
+    $('#gridb').classList.toggle('on', grid); $('#grid').hidden = !grid;
+    $('#textb').classList.toggle('on', showText); $('#ctext').hidden = !showText;
+    $('#torch').classList.toggle('on', torchOn);
+  };
+  updChips();
+  const presence = () => room.setPresence({ cam: { ready: !!stream, rec: !!rec, fmt: `${RES_LABEL[res]}${fps}`, n: recN || 0 } });
+
+  async function start() {
+    if (rec) return;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    const [w, h] = RES[res];
+    const video = { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } };
+    if (lensId && facing === 'environment') video.deviceId = { exact: lensId }; else video.facingMode = facing;
+    const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (micId) audio.deviceId = { exact: micId };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video, audio });
+    } catch (err) {
+      // Coba ulang dengan permintaan yang lebih longgar.
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
+        lensId = ''; setPref('lens', '');
+      } catch {
+        showMsg('Kamera belum bisa dibuka. Izinkan akses kamera dan mikrofon untuk situs ini di pengaturan browser, lalu coba lagi.', 'Coba lagi');
+        presence(); return;
+      }
+    }
+    v.srcObject = stream;
+    v.classList.toggle('selfie', facing === 'user');
+    showMsg('');
+    room.camStream = stream; room.emit('camstream');
+    const vt = stream.getVideoTracks()[0];
+    caps = (vt && vt.getCapabilities) ? vt.getCapabilities() : {};
+    $('#torch').hidden = !caps.torch;
+    torchOn = false;
+    zoomVal = (vt.getSettings && vt.getSettings().zoom) || 1;
+    setupExposure();
+    await buildLenses();
+    setupMeter();
+    updChips(); presence();
+  }
+
+  async function buildLenses() {
+    const box = $('#lenses');
+    const items = [];
+    if (facing === 'environment') {
+      try {
+        const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+        const seen = new Set();
+        devs.forEach(d => {
+          const l = lensOf(d.label);
+          if (!l || seen.has(l.key)) return;
+          if (/front|depan/i.test(d.label)) return;
+          seen.add(l.key);
+          items.push({ type: 'lens', id: d.deviceId, name: l.name, order: l.order });
+        });
+      } catch {}
+    }
+    // Jika browser mendukung zoom (umumnya Chrome Android), tampilkan pilihan zoom.
+    if (caps.zoom && caps.zoom.max > 1 && items.length < 2) {
+      items.length = 0;
+      [0.5, 1, 2, 3, 5, 10].filter(z => z >= caps.zoom.min - 0.01 && z <= caps.zoom.max + 0.01).forEach(z => items.push({ type: 'zoom', z, name: (z < 1 ? '0.5' : z) + '×', order: z }));
+    }
+    items.sort((a, b) => a.order - b.order);
+    if (items.length < 2) { box.innerHTML = ''; return; }
+    const cur = stream.getVideoTracks()[0].getSettings();
+    box.innerHTML = items.map((it, i) => `<button class="lens ${(it.type === 'lens' && it.id === cur.deviceId) || (it.type === 'zoom' && Math.abs(it.z - zoomVal) < 0.05) ? 'on' : ''}" data-i="${i}">${it.name}</button>`).join('');
+    box.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
+      if (rec) return;
+      const it = items[+b.dataset.i];
+      if (it.type === 'lens') { lensId = it.id; setPref('lens', lensId); start(); }
+      else {
+        try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: it.z }] }); zoomVal = it.z; box.querySelectorAll('.lens').forEach(x => x.classList.toggle('on', x === b)); } catch {}
+      }
+    });
+  }
+
+  function setupExposure() {
+    const e = caps.exposureCompensation;
+    const box = $('#exp'), r = $('#expr');
+    if (!e || e.max <= e.min) { box.hidden = true; return; }
+    r.min = e.min; r.max = e.max; r.step = e.step || 0.1; r.value = 0;
+    r.oninput = () => stream.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureCompensation: +r.value }] }).catch(() => {});
+  }
+
+  function setupMeter() {
+    try {
+      const at = stream.getAudioTracks()[0];
+      if (!at) return;
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (meterSrc) try { meterSrc.disconnect(); } catch {}
+      meterSrc = audioCtx.createMediaStreamSource(new MediaStream([at]));
+      analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+      meterSrc.connect(analyser);
+    } catch {}
+  }
+  const resumeAudio = () => { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); };
+  camEl.addEventListener('pointerdown', resumeAudio);
+
+  // Ketuk untuk fokus (jika didukung browser).
+  v.addEventListener('click', async e => {
+    const r = v.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    const ring = $('#ring');
+    ring.style.left = e.clientX + 'px'; ring.style.top = e.clientY + 'px'; ring.hidden = false;
+    clearTimeout(ring._t); ring._t = setTimeout(() => { ring.hidden = true; }, 1200);
+    if (caps.exposureCompensation) { $('#exp').hidden = false; clearTimeout($('#exp')._t); $('#exp')._t = setTimeout(() => { $('#exp').hidden = true; }, 5000); }
+    const vt = stream && stream.getVideoTracks()[0];
+    if (!vt) return;
+    const adv = {};
+    if (caps.focusMode && caps.focusMode.includes('single-shot')) adv.focusMode = 'single-shot';
+    adv.pointsOfInterest = [{ x, y }];
+    vt.applyConstraints({ advanced: [adv] }).catch(() => {});
+  });
+
+  start();
+
+  $('#flip').onclick = () => { if (rec) return; facing = facing === 'user' ? 'environment' : 'user'; setPref('facing', facing); start(); };
+  $('#gridb').onclick = () => { grid = !grid; setPref('grid', grid ? '1' : '0'); updChips(); };
+  $('#textb').onclick = () => { showText = !showText; setPref('text', showText ? '1' : '0'); updChips(); layoutText(); };
+  $('#torch').onclick = async () => { try { torchOn = !torchOn; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); } catch { torchOn = false; } updChips(); };
+  $('#fmt').onclick = () => openSettings();
+  $('#rec').onclick = () => { resumeAudio(); mainAction(true); };
+  $('#gal').onclick = () => openGallery();
+
+  // Pengaturan format dan mikrofon.
+  async function openSettings() {
+    if (rec) return;
+    let mics = [];
+    try { mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch {}
+    const s = room.sync.now();
+    const set = stream && stream.getVideoTracks()[0] ? stream.getVideoTracks()[0].getSettings() : {};
+    const w = document.createElement('div');
+    w.className = 'modal';
+    w.innerHTML = `<div class="sheet">
+      <div class="sheet-h"><b>Pengaturan kamera</b><span class="muted small">Sekarang: ${set.width || '?'}×${set.height || '?'} · ${Math.round(set.frameRate || 0)} fps</span></div>
+      <div class="row seg"><span class="lbl">Resolusi</span>${['720', '1080', '2160'].map(r => `<button data-res="${r}" class="${r === res ? 'on' : ''}">${RES_LABEL[r]}</button>`).join('')}</div>
+      <div class="row seg"><span class="lbl">Frame rate</span>${[24, 30, 60].map(f => `<button data-fps="${f}" class="${f === fps ? 'on' : ''}">${f}</button>`).join('')}</div>
+      <label class="row"><span class="lbl">Mikrofon</span><select id="mic"><option value="">Bawaan sistem</option>${mics.map(m => `<option value="${C.esc(m.deviceId)}" ${m.deviceId === micId ? 'selected' : ''}>${C.esc(m.label || 'Mikrofon')}</option>`).join('')}</select></label>
+      <p class="muted small">Kalau HP tidak sanggup, browser otomatis memakai format terdekat. Angka "Sekarang" di atas menunjukkan format yang benar-benar dipakai. DJI Mic yang tersambung ke HP biasanya muncul di daftar mikrofon.</p>
+      <p class="muted small">Tidak tersedia dari browser: mode Sinematik, Action mode, ProRes/Log, HDR Dolby Vision, dan tombol Camera Control.</p>
+      <button class="btn primary wide" data-x>Selesai</button>
+    </div>`;
+    document.body.appendChild(w);
+    let changed = false;
+    w.querySelectorAll('[data-res]').forEach(b => b.onclick = () => { res = b.dataset.res; setPref('res', res); changed = true; w.querySelectorAll('[data-res]').forEach(x => x.classList.toggle('on', x === b)); });
+    w.querySelectorAll('[data-fps]').forEach(b => b.onclick = () => { fps = +b.dataset.fps; setPref('fps', fps); changed = true; w.querySelectorAll('[data-fps]').forEach(x => x.classList.toggle('on', x === b)); });
+    w.querySelector('#mic').onchange = e => { micId = e.target.value; setPref('mic', micId); changed = true; };
+    const close = () => { w.remove(); if (changed) start(); };
+    w.querySelector('[data-x]').onclick = close;
+    w.addEventListener('click', e => { if (e.target === w) close(); });
+    void s;
+  }
+
+  // Rekaman
+  function begin(n) {
+    if (!stream || mime === null) { showMsg('Browser ini belum bisa merekam video. Coba buka di Safari atau Chrome versi terbaru.'); return; }
+    chunks = [];
+    try { rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: BITRATE[res] * (fps >= 50 ? 1.5 : 1), audioBitsPerSecond: 192000 }); }
+    catch { try { rec = new MediaRecorder(stream); } catch { showMsg('Perekam tidak bisa dimulai.'); return; } }
+    recN = n; recStart = room.sync.now();
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = finish;
+    rec.start(1000);
+    camEl.classList.add('recording');
+    presence();
+  }
+  async function finish() {
+    const type = (rec && rec.mimeType) || mime || 'video/mp4';
+    const ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const dur = room.sync.now() - recStart;
+    const blob = new Blob(chunks, { type });
+    rec = null; chunks = [];
+    camEl.classList.remove('recording');
+    presence();
+    const d = new Date();
+    const p = n => String(n).padStart(2, '0');
+    const name = `take-${p(recN)}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.${ext}`;
+    const thumb = await makeThumb(blob).catch(() => '');
+    const take = { id: `${Date.now()}-${recN}`, n: recN, room: room.code, at: recStart, dur, type, name, size: blob.size, blob, thumb, saved: false };
+    try { await S.putTake(take); } catch { memTakes.unshift(take); }
+    room.sync.update('takes', { [recN]: { n: recN, dur, at: recStart, by: room.name, size: blob.size } });
+    refreshThumb();
+  }
+  const memTakes = [];
+  const getTakes = async () => { let a = []; try { a = await S.allTakes(); } catch {} return [...memTakes, ...a]; };
+
+  function makeThumb(blob) {
+    return new Promise((res, rej) => {
+      const vv = document.createElement('video');
+      vv.muted = true; vv.playsInline = true; vv.preload = 'auto';
+      const url = URL.createObjectURL(blob);
+      vv.src = url;
+      const done = () => {
+        try {
+          const c = document.createElement('canvas');
+          const w = 240, h = Math.round(240 * (vv.videoHeight || 16) / (vv.videoWidth || 9));
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(vv, 0, 0, w, h);
+          res(c.toDataURL('image/jpeg', 0.7));
+        } catch (e) { rej(e); }
+        URL.revokeObjectURL(url);
+      };
+      vv.onloadeddata = () => { vv.currentTime = Math.min(0.5, (vv.duration || 1) / 2); };
+      vv.onseeked = done;
+      vv.onerror = () => { URL.revokeObjectURL(url); rej(new Error('thumb')); };
+      setTimeout(() => rej(new Error('timeout')), 6000);
+    });
+  }
+  async function refreshThumb() {
+    const t = await getTakes();
+    const img = $('#gimg');
+    if (!img) return;
+    img.src = t[0] && t[0].thumb ? t[0].thumb : '';
+    img.hidden = !(t[0] && t[0].thumb);
+    $('#gcount').textContent = t.length ? t.length : '';
+    $('#gal').classList.toggle('empty', !t.length);
+    room.unsaved = t.filter(x => !x.saved).length;
+  }
+  refreshThumb();
+
+  async function saveTake(t) {
+    const file = new File([t.blob], t.name, { type: t.type });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); }
+      else { const u = URL.createObjectURL(t.blob); const a = document.createElement('a'); a.href = u; a.download = t.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000); }
+      t.saved = true; try { await S.putTake(t); } catch {}
+      return true;
+    } catch (e) { return false; }
+  }
+
+  async function openGallery() {
+    if (rec) return;
+    const w = document.createElement('div');
+    w.className = 'modal';
+    w.innerHTML = `<div class="sheet gallery"><div class="sheet-h"><b>Take di HP ini</b><button class="chip" data-x>Tutup</button></div><div id="glist"></div><p class="muted small" id="gusage"></p></div>`;
+    document.body.appendChild(w);
+    const close = () => { w.remove(); refreshThumb(); };
+    w.querySelector('[data-x]').onclick = close;
+    w.addEventListener('click', e => { if (e.target === w) close(); });
+    const list = w.querySelector('#glist');
+    const render = async () => {
+      const takes = await getTakes();
+      list.innerHTML = takes.length ? takes.map((t, i) => `<div class="gitem">
+        <button class="gthumb" data-play="${i}">${t.thumb ? `<img src="${t.thumb}" alt="">` : ''}<span>▶</span></button>
+        <div class="ginfo"><b>Take ${t.n}</b><span class="muted small">${C.fmtDur(t.dur)} · ${(t.size / 1e6).toFixed(0)} MB · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}${t.saved ? ' · tersimpan' : ''}</span>
+        <div class="gact"><button class="btn small primary" data-save="${i}">${t.saved ? 'Simpan lagi' : 'Simpan ke Foto'}</button><button class="btn small" data-del="${i}">Hapus</button></div></div></div>`).join('')
+        : '<p class="muted">Belum ada take. Tekan tombol merah untuk merekam.</p>';
+      list.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(takes[+b.dataset.play]));
+      list.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => { b.disabled = true; await saveTake(takes[+b.dataset.save]); render(); });
+      list.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+        const t = takes[+b.dataset.del];
+        if (!confirm(`Hapus take ${t.n} dari HP ini?${t.saved ? '' : ' Take ini belum disimpan ke Foto.'}`)) return;
+        const mi = memTakes.indexOf(t); if (mi >= 0) memTakes.splice(mi, 1); else await S.delTake(t.id).catch(() => {});
+        render();
+      });
+      const u = await S.usage();
+      if (u && u.quota) w.querySelector('#gusage').textContent = `Ruang browser terpakai ${(u.usage / 1e9).toFixed(1)} dari ${(u.quota / 1e9).toFixed(0)} GB. Hapus take yang sudah disimpan supaya tetap lega.`;
+    };
+    render();
+  }
+  function play(t) {
+    const u = URL.createObjectURL(t.blob);
+    const w = document.createElement('div');
+    w.className = 'modal player';
+    w.innerHTML = `<div class="playwrap"><video src="${u}" controls playsinline autoplay></video><button class="chip" data-x>Tutup</button></div>`;
+    document.body.appendChild(w);
+    const close = () => { w.querySelector('video').pause(); w.remove(); URL.revokeObjectURL(u); };
+    w.querySelector('[data-x]').onclick = close;
+  }
+
+  // Teks kecil di layar kamera (berguna saat pakai kamera depan).
+  const ctext = $('#ctext'), ctin = $('#ctextin');
+  let tmax = 1;
+  const layoutText = () => {
+    ctin.innerHTML = (room.script?.text || '').split(/\n\s*\n/).map(p => `<p>${C.esc(p.trim()).replace(/\n/g, '<br>')}</p>`).join('');
+    const H = ctext.clientHeight;
+    ctin.style.paddingTop = (H * 0.35) + 'px'; ctin.style.paddingBottom = (H * 0.65) + 'px';
+    tmax = Math.max(1, ctin.offsetHeight - H);
+  };
+  layoutText(); onCleanup(room.sub('script', layoutText));
+
+  const onState = () => {
+    const s = room.st, r = s.rec || {};
+    if (r.on && !rec && (r.at || 0) >= joinedAt - 2000 && r.n !== recN) begin(r.n);
+    if (!r.on && rec && rec.state !== 'inactive') rec.stop();
+  };
+  onCleanup(room.sub('state', onState));
+
+  let raf;
+  const buf = new Uint8Array(256);
+  const tick = () => {
+    const now = room.sync.now();
+    $('#rtime').textContent = rec ? C.fmtDur(now - recStart).padStart(5, '0') : '00:00';
+    if (analyser) {
+      analyser.getByteTimeDomainData(buf);
+      let peak = 0; for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+      const lv = Math.min(1, peak / 100);
+      const el = $('#lvl'); el.style.width = (lv * 100).toFixed(0) + '%'; el.classList.toggle('hot', lv > 0.9);
+    }
+    const s = room.st;
+    const left = C.countdownLeft(s, now);
+    const cd = $('#cd'); cd.hidden = left <= 0; if (left > 0) cd.textContent = Math.ceil(left / 1000);
+    if (showText) ctin.style.transform = `translate3d(0,${(-C.posAt(s, now, room.words) * tmax).toFixed(1)}px,0)`;
+    raf = requestAnimationFrame(tick);
+  };
+  tick();
+  onCleanup(startCameraShare(room));
+  const onHide = () => { if (document.visibilityState === 'hidden' && rec) { /* browser bisa menghentikan kamera saat di latar belakang */ } };
+  document.addEventListener('visibilitychange', onHide);
+  onCleanup(() => {
+    document.removeEventListener('visibilitychange', onHide);
+    cancelAnimationFrame(raf);
+    if (rec && rec.state !== 'inactive') rec.stop();
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    room.camStream = null;
+    try { audioCtx && audioCtx.close(); } catch {}
+    room.setPresence({ cam: null });
+  });
+  window.onbeforeunload = () => rec ? 'Sedang merekam.' : undefined;
+  onCleanup(() => { window.onbeforeunload = null; });
+}
