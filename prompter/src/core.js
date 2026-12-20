@@ -29,42 +29,55 @@ export function posAt(state, now, words, smooth = true) {
   return clamp(base + dt * rate(state, words), 0, 1);
 }
 
-export const DEFAULT_OPTS = { family: 'sans', lh: 1.3, margin: 6, theme: 'wb', flipV: false, dim: true, smooth: true, autoStop: true };
+export const DEFAULT_OPTS = { family: 'sans', lh: 1.3, margin: 6, theme: 'wb', flipV: false, dim: true, smooth: true, autoStop: true, clap: true, autoSend: true, needExtMic: false };
 export const THEMES = { wb: ['#ffffff', '#000000', 'Putih'], yb: ['#ffd60a', '#000000', 'Kuning'], gb: ['#7CFC9A', '#000000', 'Hijau'], bw: ['#000000', '#ffffff', 'Terang'] };
 export const FAMILIES = { sans: ['-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter Tight",system-ui,sans-serif', 'Sans'], serif: ['"New York","Iowan Old Style",Georgia,serif', 'Serif'], mono: ['"SF Mono",ui-monospace,Menlo,monospace', 'Mono'], round: ['"SF Pro Rounded",ui-rounded,"Nunito",system-ui,sans-serif', 'Rounded'] };
 
-// Naskah: baris diawali // adalah catatan (tidak dibaca), [JEDA] menghentikan teks.
+// Naskah: baris diawali // adalah catatan (tidak dibaca), [JEDA] menghentikan teks,
+// baris diawali # memulai adegan baru.
 export function parseScript(text) {
   const paras = [];
   let words = 0;
   const markers = [];
   const starts = [];
+  const scenes = [];
   const blocks = (text || '').replace(/\r\n/g, '\n').split(/\n\s*\n/);
   for (const b of blocks) {
     const lines = b.split('\n');
     let html = '';
-    let first = true;
     const startW = words;
     for (const raw of lines) {
       const line = raw.trim();
       if (!line) continue;
+      if (/^#+\s*/.test(line) && !line.startsWith('#JEDA')) {
+        const title = line.replace(/^#+\s*/, '').slice(0, 60) || `Adegan ${scenes.length + 1}`;
+        scenes.push({ title, w: words });
+        html += `<span class="scene-h">${esc(title)}</span>`;
+        continue;
+      }
       if (line.startsWith('//')) { html += `<span class="note">${esc(line.slice(2).trim())}</span>`; continue; }
       const parts = line.split(/\[\s*jeda\s*\]/i);
       parts.forEach((part, i) => {
         if (i > 0) { markers.push(words); html += '<span class="pause-mark" aria-label="Jeda"></span>'; }
-        const w = (part.match(/\S+/g) || []).length;
-        words += w;
-        html += (html && !first ? '' : '') + esc(part);
+        words += (part.match(/\S+/g) || []).length;
+        html += esc(part);
       });
       html += '<br>';
-      first = false;
     }
     html = html.replace(/(<br>)+$/, '');
     if (html) { paras.push(html); starts.push(startW); }
   }
   const total = Math.max(1, words);
-  return { html: paras.map(p => `<p>${p}</p>`).join(''), words: total, markers: markers.map(w => w / total), paraStarts: starts.map(w => w / total) };
+  const sc = scenes.map((x, i) => ({ title: x.title, start: x.w / total, end: i + 1 < scenes.length ? scenes[i + 1].w / total : 1, words: (i + 1 < scenes.length ? scenes[i + 1].w : words) - x.w }));
+  return { html: paras.map(p => `<p>${p}</p>`).join(''), words: total, markers: markers.map(w => w / total), paraStarts: starts.map(w => w / total), scenes: sc };
 }
+// Adegan pada posisi p (indeks, -1 jika naskah tanpa adegan).
+export function sceneAt(scenes, p) {
+  let k = -1;
+  scenes.forEach((s, i) => { if (p >= s.start - 1e-6) k = i; });
+  return k;
+}
+export const sceneLabel = (i) => i >= 0 ? `A${i + 1}` : '';
 
 export function countdownLeft(state, now) {
   if (!state || !state.playing) return 0;
