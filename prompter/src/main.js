@@ -81,7 +81,11 @@ function openRoom(code) {
     const first = !r.loaded[key];
     r.loaded[key] = true;
     if (key === 'script') {
-      if (first && !(v && v.text)) r.setText(localStorage.getItem('prompter:lastScript') || SAMPLE);
+      if (first && !(v && v.text)) {
+        // Ruangan baru: isi naskah awal. Nilai barunya datang lewat event berikutnya.
+        r.setText(localStorage.getItem('prompter:lastScript') || SAMPLE);
+        if (r.script && r.script.text) return;
+      }
       const t = (v && v.text) || '';
       if (t !== lastText) { lastText = t; r.parsed = C.parseScript(t); r.emit('script'); }
       r.emit('opts');
