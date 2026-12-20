@@ -277,3 +277,5 @@ body.is-studio .bar{border-bottom:1px solid var(--sep)}
 .liblist{display:flex;flex-direction:column}
 .libitem{display:flex;align-items:center;gap:8px;min-height:56px;border-bottom:1px solid var(--sep)}
 .libitem>div{flex:1;display:flex;flex-direction:column}
+#toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:rgba(28,28,30,.95);color:#fff;border-radius:12px;padding:10px 14px;font-size:13px;max-width:90vw;opacity:0;pointer-events:none;transition:all .25s;z-index:99}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}

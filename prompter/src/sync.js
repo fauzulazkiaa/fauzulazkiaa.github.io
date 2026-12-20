@@ -11,6 +11,11 @@ export function createSync(code, cfg) {
   return cfg && cfg.databaseURL ? firebaseSync(code, cfg) : localSync(code);
 }
 
+function report(key, e) {
+  console.error('sync', key, e);
+  window.dispatchEvent(new CustomEvent('prompter-error', { detail: `${key}: ${(e && (e.code || e.message)) || e}` }));
+}
+
 function firebaseSync(code, cfg) {
   const app = initializeApp(cfg);
   const db = getDatabase(app);
@@ -38,8 +43,8 @@ function firebaseSync(code, cfg) {
       return u;
     },
     onConnection(cb) { connCbs.push(cb); },
-    update(key, partial) { return update(ref(db, `${root}/${key}`), partial); },
-    set(key, val) { return set(ref(db, `${root}/${key}`), val); },
+    update(key, partial) { return update(ref(db, `${root}/${key}`), partial).catch(e => report(key, e)); },
+    set(key, val) { return set(ref(db, `${root}/${key}`), val).catch(e => report(key, e)); },
     // Pesan sekali-kirim (untuk pratinjau kamera). Hanya pesan baru yang diteruskan.
     send(channel, msg) {
       return push(ref(db, `${root}/msgs/${channel}`), { ...msg, at: serverTimestamp() });

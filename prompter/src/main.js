@@ -36,6 +36,16 @@ async function checkVersion() {
   } catch {}
 }
 checkVersion();
+// Pesan kesalahan singkat di layar.
+function toast(msg) {
+  let t = document.getElementById('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.className = 'show';
+  clearTimeout(t._h); t._h = setTimeout(() => { t.className = ''; }, 5000);
+}
+window.addEventListener('prompter-error', e => toast('Gagal sinkron · ' + e.detail));
+window.addEventListener('error', e => toast('Error · ' + (e.message || '')));
+window.addEventListener('unhandledrejection', e => toast('Error · ' + ((e.reason && (e.reason.code || e.reason.message)) || '')));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 
 let room = null;
