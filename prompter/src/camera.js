@@ -25,7 +25,7 @@ function lensOf(label) {
 }
 
 export function renderCamera(room, ui) {
-  const { app, onCleanup, mainAction, header, bindHeader, icon } = ui;
+  const { app, onCleanup, mainAction, bindHeader, icon } = ui;
   const joinedAt = room.sync.now();
   let facing = pref('facing', 'environment');
   let res = pref('res', '1080');
@@ -50,28 +50,32 @@ export function renderCamera(room, ui) {
     <div class="focus-ring" id="ring" hidden></div>
     <div class="cam-text" id="ctext" hidden><div class="cam-text-in" id="ctextin"></div></div>
     <div class="cd small" id="cd" hidden></div>
-    <div class="cam-top">
-      ${header('<button class="ibtn glass" id="set" aria-label="Pengaturan kamera">' + icon('settings-2') + '</button>')}
-    </div>
-    <div class="cam-status">
-      <span class="rec-time" id="rtime">00:00</span>
-    </div>
-    <div class="cam-chips">
-      <button class="pill" id="fmt" aria-label="Format"></button>
-      <button class="pill ic" id="gridb" aria-label="Grid">${icon('grid-3x3')}</button>
-      <button class="pill ic" id="frameb" aria-label="Bingkai">${icon('crop')}<small id="frlab"></small></button>
-      <button class="pill ic" id="levelb" aria-label="Level">${icon('ruler')}</button>
-      <button class="pill ic" id="textb" aria-label="Teks di layar">${icon('scroll-text')}</button>
-      <button class="pill ic" id="torch" hidden aria-label="Lampu">${icon('flashlight')}</button>
-      <span class="meter" title="Level suara">${icon('mic')}<span class="mbar"><i id="lvl"></i></span></span>
-    </div>
+    <div class="cam-shade-t"></div><div class="cam-shade-b"></div>
     <div class="cam-msg" id="msg" hidden></div>
-    <div class="lenses" id="lenses"></div>
+    <div class="cam-top">
+      <button class="chip hide-rec" data-nav="pilih" aria-label="Ganti peran">${icon('video')}<span>${C.esc(room.code)}</span></button>
+      <span class="conn hide-rec" data-conn></span>
+      <span class="rec-time" id="rtime">00:00</span>
+      <span class="spacer"></span>
+      <span class="meter" title="Level suara">${icon('mic')}<span class="mbar"><i id="lvl"></i></span></span>
+      <button class="ibtn glass hide-rec" id="set" aria-label="Pengaturan kamera">${icon('settings-2')}</button>
+    </div>
+    <div class="cam-tools hide-rec">
+      <button class="tool fmt" id="fmt" aria-label="Format"></button>
+      <button class="tool" id="gridb" aria-label="Grid">${icon('grid-3x3')}</button>
+      <button class="tool" id="frameb" aria-label="Bingkai">${icon('crop')}<small id="frlab"></small></button>
+      <button class="tool" id="levelb" aria-label="Level">${icon('ruler')}</button>
+      <button class="tool" id="textb" aria-label="Teks di layar">${icon('scroll-text')}</button>
+      <button class="tool" id="torch" hidden aria-label="Lampu">${icon('flashlight')}</button>
+    </div>
     <div class="exp" id="exp" hidden>${icon('sun')}<input type="range" id="expr" aria-label="Eksposur"></div>
     <div class="cam-bottom">
-      <button class="thumb" id="gal" aria-label="Galeri take"><img id="gimg" alt="">${icon('images')}<span id="gcount"></span></button>
-      <button class="recbtn" id="rec" aria-label="Rekam"><i></i></button>
-      <button class="roundbtn" id="flip" aria-label="Ganti kamera">${icon('switch-camera')}</button>
+      <div class="lenses hide-rec" id="lenses"></div>
+      <div class="shutter-row">
+        <button class="thumb hide-rec" id="gal" aria-label="Galeri take"><img id="gimg" alt="">${icon('images')}<span id="gcount"></span></button>
+        <button class="recbtn" id="rec" aria-label="Rekam"><i></i></button>
+        <button class="roundbtn hide-rec" id="flip" aria-label="Ganti kamera">${icon('switch-camera')}</button>
+      </div>
     </div>
   </div>`;
   document.body.className = 'is-camera';
@@ -87,14 +91,14 @@ export function renderCamera(room, ui) {
     const r = msg.querySelector('#retry'); if (r) r.onclick = fn || start;
   };
   const updChips = () => {
-    $('#fmt').textContent = `${RES_LABEL[res]} · ${fps}`;
+    $('#fmt').innerHTML = `<b>${RES_LABEL[res]}</b><small>${fps}</small>`;
     $('#gridb').classList.toggle('on', grid); $('#grid').hidden = !grid;
     $('#textb').classList.toggle('on', showText); $('#ctext').hidden = !showText;
     $('#torch').classList.toggle('on', torchOn);
     $('#frlab').textContent = frame === 'off' ? '' : frame;
     $('#frameb').classList.toggle('on', frame !== 'off');
     const fg = $('#fguide'); fg.hidden = frame === 'off';
-    if (frame !== 'off') { const [a, b] = frame.split(':').map(Number); fg.style.setProperty('--ar', `${a}/${b}`); }
+    if (frame !== 'off') { const [a, b] = frame.split(':').map(Number); fg.style.setProperty('--ar', `${a}/${b}`); fg.style.setProperty('--arn', a / b); }
     $('#levelb').classList.toggle('on', levelOn); $('#level').hidden = !levelOn;
   };
   updChips();
@@ -232,12 +236,19 @@ export function renderCamera(room, ui) {
   $('#fmt').onclick = () => openSettings();
   $('#set').onclick = () => openSettings();
   $('#frameb').onclick = () => { frame = FRAMES[(FRAMES.indexOf(frame) + 1) % FRAMES.length]; setPref('frame', frame); updChips(); };
+  const note = t => window.dispatchEvent(new CustomEvent('prompter-toast', { detail: t }));
   $('#levelb').onclick = async () => {
     if (levelOn) { levelOn = false; window.removeEventListener('deviceorientation', levelHandler); updChips(); return; }
-    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) { const p = await DeviceOrientationEvent.requestPermission(); if (p !== 'granted') return; } } catch { return; }
+    let ok = true;
+    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) ok = (await DeviceOrientationEvent.requestPermission()) === 'granted'; } catch { ok = false; }
+    if (!ok) { note('Izinkan akses gerak dan orientasi untuk level'); return; }
     levelOn = true;
+    let got = false;
     const li = $('#level i');
+    li.style.transform = '';
     levelHandler = e => {
+      if (e.gamma == null && e.beta == null) return;
+      got = true;
       const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
       let tilt = ang === 0 || ang === 180 ? (e.gamma || 0) : (e.beta || 0);
       if (ang === 180 || ang === -90 || ang === 270) tilt = -tilt;
@@ -245,6 +256,7 @@ export function renderCamera(room, ui) {
       $('#level').classList.toggle('flat', Math.abs(tilt) < 1);
     };
     window.addEventListener('deviceorientation', levelHandler);
+    setTimeout(() => { if (levelOn && !got) note('Sensor kemiringan tidak terbaca di perangkat ini'); }, 2500);
     updChips();
   };
   onCleanup(() => { if (levelHandler) window.removeEventListener('deviceorientation', levelHandler); });
@@ -374,7 +386,7 @@ export function renderCamera(room, ui) {
       const takes = await getTakes();
       list.innerHTML = takes.length ? takes.map((t, i) => `<div class="gitem">
         <button class="gthumb" data-play="${i}" aria-label="Putar">${t.thumb ? `<img src="${t.thumb}" alt="">` : ''}<span>${icon('play')}</span></button>
-        <div class="ginfo"><b>Take ${t.n}</b><span class="muted small">${C.fmtDur(t.dur)} · ${(t.size / 1e6).toFixed(0)} MB · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
+        <div class="ginfo"><b>Take ${t.n}</b><span class="muted small">${C.fmtDur(t.dur)} · ${(t.size / 1e6).toFixed(t.size < 1e7 ? 1 : 0)} MB · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
         <div class="gact"><button class="ibtn ${t.saved ? 'on' : 'primary'}" data-save="${i}" aria-label="Simpan ke Foto" title="Simpan ke Foto">${icon(t.saved ? 'check' : 'download')}</button><button class="ibtn" data-del="${i}" aria-label="Hapus" title="Hapus">${icon('trash-2')}</button></div></div></div>`).join('')
         : `<div class="empty">${icon('images')}<span>Belum ada take</span></div>`;
       list.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(takes[+b.dataset.play]));

@@ -43,6 +43,7 @@ function toast(msg) {
   t.textContent = msg; t.className = 'show';
   clearTimeout(t._h); t._h = setTimeout(() => { t.className = ''; }, 5000);
 }
+window.addEventListener('prompter-toast', e => toast(e.detail));
 window.addEventListener('prompter-error', e => toast('Gagal sinkron · ' + e.detail));
 window.addEventListener('error', e => toast('Error · ' + (e.message || '')));
 window.addEventListener('unhandledrejection', e => toast('Error · ' + ((e.reason && (e.reason.code || e.reason.message)) || '')));
