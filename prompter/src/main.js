@@ -74,7 +74,7 @@ const goRole = role => {
 };
 
 function localBanner() {
-  return CFG ? '' : `<div class="banner">Mode uji: belum tersambung ke Firebase, jadi ruangan hanya tersambung antar-tab di perangkat ini. Isi <code>config.js</code> supaya HP lain bisa bergabung.</div>`;
+  return CFG ? '' : `<div class="banner">Sinkron antar-HP belum aktif. Sementara ini ruangan hanya tersambung antar-tab di perangkat yang sama.</div>`;
 }
 
 // ---------- Beranda ----------
@@ -488,7 +488,7 @@ function renderCamera() {
   app.innerHTML = `
   <div class="camera">
     <video id="v" playsinline muted autoplay></video>
-    <div class="cam-top">${header('<span class="chip warn" id="note">Kualitas di bawah Kamera bawaan</span>')}</div>
+    <div class="cam-top">${header('<button class="chip warn" id="note">Info kualitas</button>')}</div>
     <div class="recbadge" id="badge" hidden></div>
     <div class="cam-msg" id="msg" hidden></div>
     <div class="cam-bottom">
@@ -596,8 +596,3 @@ function renderCamera() {
 }
 
 route();
-if (/[?&]debug/.test(location.search)) setInterval(() => {
-  const el = document.elementFromPoint(20, 200);
-  const el2 = document.elementFromPoint(5, 8);
-  document.title = 'DBG ' + (el ? el.tagName + '.' + el.className : 'none') + ' | ' + (el2 ? el2.tagName + '.' + el2.className + ':' + (el2.textContent || '').slice(0, 30) : 'none') + ' | ' + document.body.className + ' ' + innerWidth + 'x' + innerHeight;
-}, 1000);
