@@ -623,9 +623,9 @@ a,button,summary{-webkit-tap-highlight-color:transparent;touch-action:manipulati
 .xp{border:1px solid var(--line);border-radius:calc(var(--radius) + 6px);padding:clamp(40px,7vw,96px) var(--pad) clamp(28px,4vw,48px);text-align:center;overflow:hidden;margin-bottom:clamp(20px,3vw,40px)}
 .xp-eyebrow{font-size:14px;font-weight:600;color:var(--muted);margin:0 0 10px;letter-spacing:0}
 .xp-title{font-size:clamp(48px,9vw,120px);font-weight:600;letter-spacing:-.05em;line-height:.95;margin:0}
-.xp-tag{font-size:clamp(20px,2.6vw,32px);font-weight:500;letter-spacing:-.025em;line-height:1.15;margin:14px auto 0;max-width:22ch}
+.xp-tag{font-size:clamp(20px,2.6vw,32px);font-weight:500;letter-spacing:-.025em;line-height:1.15;margin:14px auto 0;max-width:28ch}
 .xp-sub{color:var(--muted);max-width:46ch;margin:16px auto 0}
-.xp-links{display:flex;justify-content:center;flex-wrap:wrap;gap:12px 32px;margin-top:22px;font-size:17px}
+.xp-links{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:12px 32px;margin-top:22px;font-size:17px}
 .xp-links a{text-decoration:none;font-weight:500}
 .xp-links a:hover{text-decoration:underline;text-underline-offset:4px}
 .xp-links a.primary{background:var(--fg);color:var(--bg);padding:10px 22px;border-radius:999px}
@@ -637,6 +637,7 @@ a,button,summary{-webkit-tap-highlight-color:transparent;touch-action:manipulati
 .xp-phone::before{content:"";position:absolute;top:clamp(7px,1vw,12px);left:50%;width:28%;height:clamp(5px,.7vw,9px);border-radius:99px;background:#000;transform:translateX(-50%);z-index:2}
 .xp-screen{height:100%;border-radius:clamp(10px,1.5vw,20px);background:#141414;overflow:hidden;position:relative}
 .xp-mac{width:clamp(200px,32vw,440px)}
+.xp-mac .xp-display,.xp-mac .xp-base{align-self:stretch}
 .xp-mac .xp-display{aspect-ratio:16/10;border:2px solid #3a3a3a;border-radius:clamp(8px,1vw,14px);background:#0a0a0a;padding:clamp(4px,.6vw,8px)}
 .xp-mac .xp-screen{border-radius:clamp(4px,.6vw,8px)}
 .xp-mac .xp-base{height:clamp(8px,1vw,12px);margin:0 -6%;background:#2a2a2a;border-radius:0 0 12px 12px;border-top:1px solid #444}
