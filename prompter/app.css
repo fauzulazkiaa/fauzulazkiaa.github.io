@@ -108,7 +108,7 @@ body.is-prompter{padding:0;overflow:hidden;overscroll-behavior:none}
 /* Remote */
 .peek{position:relative;height:120px;overflow:hidden;border:1px solid var(--line);border-radius:18px;margin-bottom:12px;background:var(--well)}
 .peek.tall{height:260px}
-.peek-t{padding:0 16px;font-size:17px;font-weight:500;color:#d8d8d8;will-change:transform}
+.peek-t{padding:0 16px;font-size:17px;font-weight:500;color:var(--fg);will-change:transform}
 .peek-t p{margin:0 0 .7em}
 .peek-line{position:absolute;left:0;right:0;top:40%;border-top:1px solid rgba(255,59,48,.6)}
 .remote .card{margin-top:22px}
@@ -229,3 +229,6 @@ h1,h2,.code{letter-spacing:-.02em}
 .level{position:absolute;left:50%;top:50%;width:120px;height:0;margin-left:-60px;pointer-events:none}
 .level i{display:block;height:2px;background:#fff;border-radius:2px;box-shadow:0 0 4px #000;transition:transform .08s}
 .level.flat i{background:var(--yellow)}
+
+.grid3 .btn{font-size:15px;padding:10px 8px}
+@media (prefers-color-scheme:light){body:not(.is-prompter):not(.is-camera) .camstat{color:#1d7a33;background:#e8f7ec;border-color:#bfe8cb}}

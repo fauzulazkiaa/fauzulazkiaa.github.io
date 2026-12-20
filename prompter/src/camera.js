@@ -278,7 +278,8 @@ export function renderCamera(room, ui) {
 
   // Rekaman
   function begin(n) {
-    if (!stream || mime === null) { showMsg('Browser ini belum bisa merekam video. Coba buka di Safari atau Chrome versi terbaru.'); return; }
+    if (mime === null) { showMsg('Browser ini belum bisa merekam video. Coba buka di Safari atau Chrome versi terbaru.'); return; }
+    if (!stream) { showMsg('Kamera belum terbuka, jadi take ini tidak terekam. Izinkan akses kamera lalu coba lagi.', 'Buka kamera'); return; }
     chunks = [];
     try { rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: BITRATE[res] * (fps >= 50 ? 1.5 : 1), audioBitsPerSecond: 192000 }); }
     catch { try { rec = new MediaRecorder(stream); } catch { showMsg('Perekam tidak bisa dimulai.'); return; } }
