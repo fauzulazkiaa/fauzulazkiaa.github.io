@@ -25,7 +25,7 @@ function lensOf(label) {
 }
 
 export function renderCamera(room, ui) {
-  const { app, onCleanup, recordToggle, mainAction, headerHTML, bindHeader } = ui;
+  const { app, onCleanup, mainAction, header, bindHeader, icon } = ui;
   const joinedAt = room.sync.now();
   let facing = pref('facing', 'environment');
   let res = pref('res', '1080');
@@ -51,27 +51,27 @@ export function renderCamera(room, ui) {
     <div class="cam-text" id="ctext" hidden><div class="cam-text-in" id="ctextin"></div></div>
     <div class="cd small" id="cd" hidden></div>
     <div class="cam-top">
-      ${headerHTML()}
+      ${header('<button class="ibtn glass" id="set" aria-label="Pengaturan kamera">' + icon('settings-2') + '</button>')}
     </div>
     <div class="cam-status">
       <span class="rec-time" id="rtime">00:00</span>
     </div>
     <div class="cam-chips">
-      <button class="pill" id="fmt"></button>
-      <button class="pill" id="gridb">Grid</button>
-      <button class="pill" id="textb">Teks</button>
-      <button class="pill" id="torch" hidden>Lampu</button>
-      <button class="pill" id="frameb">Bingkai</button>
-      <button class="pill" id="levelb">Level</button>
-      <span class="meter" title="Level suara"><i id="lvl"></i></span>
+      <button class="pill" id="fmt" aria-label="Format"></button>
+      <button class="pill ic" id="gridb" aria-label="Grid">${icon('grid-3x3')}</button>
+      <button class="pill ic" id="frameb" aria-label="Bingkai">${icon('crop')}<small id="frlab"></small></button>
+      <button class="pill ic" id="levelb" aria-label="Level">${icon('ruler')}</button>
+      <button class="pill ic" id="textb" aria-label="Teks di layar">${icon('scroll-text')}</button>
+      <button class="pill ic" id="torch" hidden aria-label="Lampu">${icon('flashlight')}</button>
+      <span class="meter" title="Level suara">${icon('mic')}<span class="mbar"><i id="lvl"></i></span></span>
     </div>
     <div class="cam-msg" id="msg" hidden></div>
     <div class="lenses" id="lenses"></div>
-    <div class="exp" id="exp" hidden><span>☀</span><input type="range" id="expr"></div>
+    <div class="exp" id="exp" hidden>${icon('sun')}<input type="range" id="expr" aria-label="Eksposur"></div>
     <div class="cam-bottom">
-      <button class="thumb" id="gal" aria-label="Galeri take"><img id="gimg" alt=""><span id="gcount"></span></button>
+      <button class="thumb" id="gal" aria-label="Galeri take"><img id="gimg" alt="">${icon('images')}<span id="gcount"></span></button>
       <button class="recbtn" id="rec" aria-label="Rekam"><i></i></button>
-      <button class="roundbtn" id="flip" aria-label="Ganti kamera depan atau belakang">⇄</button>
+      <button class="roundbtn" id="flip" aria-label="Ganti kamera">${icon('switch-camera')}</button>
     </div>
   </div>`;
   document.body.className = 'is-camera';
@@ -91,14 +91,15 @@ export function renderCamera(room, ui) {
     $('#gridb').classList.toggle('on', grid); $('#grid').hidden = !grid;
     $('#textb').classList.toggle('on', showText); $('#ctext').hidden = !showText;
     $('#torch').classList.toggle('on', torchOn);
-    $('#frameb').textContent = frame === 'off' ? 'Bingkai' : 'Bingkai ' + frame;
+    $('#frlab').textContent = frame === 'off' ? '' : frame;
     $('#frameb').classList.toggle('on', frame !== 'off');
     const fg = $('#fguide'); fg.hidden = frame === 'off';
     if (frame !== 'off') { const [a, b] = frame.split(':').map(Number); fg.style.setProperty('--ar', `${a}/${b}`); }
     $('#levelb').classList.toggle('on', levelOn); $('#level').hidden = !levelOn;
   };
   updChips();
-  const presence = () => room.setPresence({ cam: { ready: !!stream, rec: !!rec, fmt: `${RES_LABEL[res]}${fps}`, n: recN || 0 } });
+  let lensItems = [], curLens = '';
+  const presence = () => room.setPresence({ cam: { ready: !!stream, rec: !!rec, fmt: `${RES_LABEL[res]}·${fps}`, res, fps, n: recN || 0, lenses: lensItems.map(l => l.name), lens: curLens } });
 
   async function start() {
     if (rec) return;
@@ -117,7 +118,7 @@ export function renderCamera(room, ui) {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
         lensId = ''; setPref('lens', '');
       } catch {
-        showMsg('Kamera belum bisa dibuka. Izinkan akses kamera dan mikrofon untuk situs ini di pengaturan browser, lalu coba lagi.', 'Coba lagi');
+        showMsg('Izinkan akses kamera dan mikrofon', 'Coba lagi');
         presence(); return;
       }
     }
@@ -159,16 +160,16 @@ export function renderCamera(room, ui) {
       [0.5, 1, 2, 3, 5, 10].filter(z => z >= caps.zoom.min - 0.01 && z <= caps.zoom.max + 0.01).forEach(z => items.push({ type: 'zoom', z, name: (z < 1 ? '0.5' : z) + '×', order: z }));
     }
     items.sort((a, b) => a.order - b.order);
-    if (items.length < 2) { box.innerHTML = ''; return; }
+    lensItems = items;
     const cur = stream.getVideoTracks()[0].getSettings();
+    const on = items.find(it => (it.type === 'lens' && it.id === cur.deviceId) || (it.type === 'zoom' && Math.abs(it.z - zoomVal) < 0.05));
+    curLens = on ? on.name : '';
+    if (items.length < 2) { box.innerHTML = ''; return; }
     box.innerHTML = items.map((it, i) => `<button class="lens ${(it.type === 'lens' && it.id === cur.deviceId) || (it.type === 'zoom' && Math.abs(it.z - zoomVal) < 0.05) ? 'on' : ''}" data-i="${i}">${it.name}</button>`).join('');
     box.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
       if (rec) return;
       const it = items[+b.dataset.i];
-      if (it.type === 'lens') { lensId = it.id; setPref('lens', lensId); start(); }
-      else {
-        try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: it.z }] }); zoomVal = it.z; box.querySelectorAll('.lens').forEach(x => x.classList.toggle('on', x === b)); } catch {}
-      }
+      await pickLens(it);
     });
   }
 
@@ -178,6 +179,11 @@ export function renderCamera(room, ui) {
     const v = pref('wb', 'auto');
     const adv = v === 'auto' ? { whiteBalanceMode: 'continuous' } : { whiteBalanceMode: 'manual', colorTemperature: +v };
     vt.applyConstraints({ advanced: [adv] }).catch(() => {});
+  }
+  async function pickLens(it) {
+    if (!it || rec) return;
+    if (it.type === 'lens') { lensId = it.id; setPref('lens', lensId); return start(); }
+    try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: it.z }] }); zoomVal = it.z; curLens = it.name; $('#lenses').querySelectorAll('.lens').forEach(x => x.classList.toggle('on', x.textContent === it.name)); presence(); } catch {}
   }
   function setupExposure() {
     const e = caps.exposureCompensation;
@@ -224,6 +230,7 @@ export function renderCamera(room, ui) {
   $('#textb').onclick = () => { showText = !showText; setPref('text', showText ? '1' : '0'); updChips(); layoutText(); };
   $('#torch').onclick = async () => { try { torchOn = !torchOn; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); } catch { torchOn = false; } updChips(); };
   $('#fmt').onclick = () => openSettings();
+  $('#set').onclick = () => openSettings();
   $('#frameb').onclick = () => { frame = FRAMES[(FRAMES.indexOf(frame) + 1) % FRAMES.length]; setPref('frame', frame); updChips(); };
   $('#levelb').onclick = async () => {
     if (levelOn) { levelOn = false; window.removeEventListener('deviceorientation', levelHandler); updChips(); return; }
@@ -254,14 +261,13 @@ export function renderCamera(room, ui) {
     const w = document.createElement('div');
     w.className = 'modal';
     w.innerHTML = `<div class="sheet">
-      <div class="sheet-h"><b>Pengaturan kamera</b><span class="muted small">Sekarang: ${set.width || '?'}×${set.height || '?'} · ${Math.round(set.frameRate || 0)} fps</span></div>
-      <div class="row seg"><span class="lbl">Resolusi</span>${['720', '1080', '2160'].map(r => `<button data-res="${r}" class="${r === res ? 'on' : ''}">${RES_LABEL[r]}</button>`).join('')}</div>
-      <div class="row seg"><span class="lbl">Frame rate</span>${[24, 30, 60].map(f => `<button data-fps="${f}" class="${f === fps ? 'on' : ''}">${f}</button>`).join('')}</div>
-      ${caps.whiteBalanceMode && caps.whiteBalanceMode.includes('manual') && caps.colorTemperature ? `<label class="row"><span class="lbl">White balance</span><select id="wb"><option value="auto">Otomatis</option>${[3200, 4000, 5000, 5600, 6500].filter(k => k >= caps.colorTemperature.min && k <= caps.colorTemperature.max).map(k => `<option value="${k}" ${String(k) === pref('wb', 'auto') ? 'selected' : ''}>${k}K</option>`).join('')}</select></label>` : ''}
-      <label class="row"><span class="lbl">Mikrofon</span><select id="mic"><option value="">Bawaan sistem</option>${mics.map(m => `<option value="${C.esc(m.deviceId)}" ${m.deviceId === micId ? 'selected' : ''}>${C.esc(m.label || 'Mikrofon')}</option>`).join('')}</select></label>
-      <p class="muted small">Kalau HP tidak sanggup, browser otomatis memakai format terdekat. Angka "Sekarang" di atas menunjukkan format yang benar-benar dipakai. DJI Mic yang tersambung ke HP biasanya muncul di daftar mikrofon.</p>
-      <p class="muted small">Tidak tersedia dari browser: mode Sinematik, Action mode, ProRes/Log, HDR Dolby Vision, dan tombol Camera Control.</p>
-      <button class="btn primary wide" data-x>Selesai</button>
+      <div class="sheet-h"><span></span><b>Kamera</b><button class="ibtn" data-x aria-label="Selesai">${icon('check')}</button></div>
+      <p class="muted small center">${set.width || '?'}×${set.height || '?'} · ${Math.round(set.frameRate || 0)} fps</p>
+      <div class="setrow"><span>${icon('aperture')}Resolusi</span><div class="seg">${['720', '1080', '2160'].map(r => `<button data-res="${r}" class="${r === res ? 'on' : ''}">${RES_LABEL[r]}</button>`).join('')}</div></div>
+      <div class="setrow"><span>${icon('gauge')}FPS</span><div class="seg">${[24, 30, 60].map(f => `<button data-fps="${f}" class="${f === fps ? 'on' : ''}">${f}</button>`).join('')}</div></div>
+      ${caps.whiteBalanceMode && caps.whiteBalanceMode.includes('manual') && caps.colorTemperature ? `<label class="setrow"><span>${icon('thermometer')}White balance</span><select id="wb"><option value="auto">Otomatis</option>${[3200, 4000, 5000, 5600, 6500].filter(k => k >= caps.colorTemperature.min && k <= caps.colorTemperature.max).map(k => `<option value="${k}" ${String(k) === pref('wb', 'auto') ? 'selected' : ''}>${k}K</option>`).join('')}</select></label>` : ''}
+      <label class="setrow"><span>${icon('mic')}Mikrofon</span><select id="mic"><option value="">Bawaan sistem</option>${mics.map(m => `<option value="${C.esc(m.deviceId)}" ${m.deviceId === micId ? 'selected' : ''}>${C.esc(m.label || 'Mikrofon')}</option>`).join('')}</select></label>
+
     </div>`;
     document.body.appendChild(w);
     let changed = false;
@@ -278,8 +284,8 @@ export function renderCamera(room, ui) {
 
   // Rekaman
   function begin(n) {
-    if (mime === null) { showMsg('Browser ini belum bisa merekam video. Coba buka di Safari atau Chrome versi terbaru.'); return; }
-    if (!stream) { showMsg('Kamera belum terbuka, jadi take ini tidak terekam. Izinkan akses kamera lalu coba lagi.', 'Buka kamera'); return; }
+    if (mime === null) { showMsg('Browser ini tidak bisa merekam video'); return; }
+    if (!stream) { showMsg('Kamera belum terbuka. Take tidak terekam.', 'Buka kamera'); return; }
     chunks = [];
     try { rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: BITRATE[res] * (fps >= 50 ? 1.5 : 1), audioBitsPerSecond: 192000 }); }
     catch { try { rec = new MediaRecorder(stream); } catch { showMsg('Perekam tidak bisa dimulai.'); return; } }
@@ -358,7 +364,7 @@ export function renderCamera(room, ui) {
     if (rec) return;
     const w = document.createElement('div');
     w.className = 'modal';
-    w.innerHTML = `<div class="sheet gallery"><div class="sheet-h"><b>Take di HP ini</b><button class="chip" data-x>Tutup</button></div><div id="glist"></div><p class="muted small" id="gusage"></p></div>`;
+    w.innerHTML = `<div class="sheet gallery"><div class="sheet-h"><span></span><b>Take</b><button class="ibtn" data-x aria-label="Tutup">${icon('x')}</button></div><div id="glist"></div><p class="muted small center" id="gusage"></p></div>`;
     document.body.appendChild(w);
     const close = () => { w.remove(); refreshThumb(); };
     w.querySelector('[data-x]').onclick = close;
@@ -367,10 +373,10 @@ export function renderCamera(room, ui) {
     const render = async () => {
       const takes = await getTakes();
       list.innerHTML = takes.length ? takes.map((t, i) => `<div class="gitem">
-        <button class="gthumb" data-play="${i}">${t.thumb ? `<img src="${t.thumb}" alt="">` : ''}<span>▶</span></button>
-        <div class="ginfo"><b>Take ${t.n}</b><span class="muted small">${C.fmtDur(t.dur)} · ${(t.size / 1e6).toFixed(0)} MB · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}${t.saved ? ' · tersimpan' : ''}</span>
-        <div class="gact"><button class="btn small primary" data-save="${i}">${t.saved ? 'Simpan lagi' : 'Simpan ke Foto'}</button><button class="btn small" data-del="${i}">Hapus</button></div></div></div>`).join('')
-        : '<p class="muted">Belum ada take. Tekan tombol merah untuk merekam.</p>';
+        <button class="gthumb" data-play="${i}" aria-label="Putar">${t.thumb ? `<img src="${t.thumb}" alt="">` : ''}<span>${icon('play')}</span></button>
+        <div class="ginfo"><b>Take ${t.n}</b><span class="muted small">${C.fmtDur(t.dur)} · ${(t.size / 1e6).toFixed(0)} MB · ${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
+        <div class="gact"><button class="ibtn ${t.saved ? 'on' : 'primary'}" data-save="${i}" aria-label="Simpan ke Foto" title="Simpan ke Foto">${icon(t.saved ? 'check' : 'download')}</button><button class="ibtn" data-del="${i}" aria-label="Hapus" title="Hapus">${icon('trash-2')}</button></div></div></div>`).join('')
+        : `<div class="empty">${icon('images')}<span>Belum ada take</span></div>`;
       list.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(takes[+b.dataset.play]));
       list.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => { b.disabled = true; await saveTake(takes[+b.dataset.save]); render(); });
       list.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
@@ -380,7 +386,7 @@ export function renderCamera(room, ui) {
         render();
       });
       const u = await S.usage();
-      if (u && u.quota) w.querySelector('#gusage').textContent = `Ruang browser terpakai ${(u.usage / 1e9).toFixed(1)} dari ${(u.quota / 1e9).toFixed(0)} GB. Hapus take yang sudah disimpan supaya tetap lega.`;
+      if (u && u.quota) w.querySelector('#gusage').textContent = `${(u.usage / 1e9).toFixed(1)} / ${(u.quota / 1e9).toFixed(0)} GB`;
     };
     render();
   }
@@ -388,7 +394,7 @@ export function renderCamera(room, ui) {
     const u = URL.createObjectURL(t.blob);
     const w = document.createElement('div');
     w.className = 'modal player';
-    w.innerHTML = `<div class="playwrap"><video src="${u}" controls playsinline autoplay></video><button class="chip" data-x>Tutup</button></div>`;
+    w.innerHTML = `<div class="playwrap"><video src="${u}" controls playsinline autoplay></video><button class="ibtn glass" data-x aria-label="Tutup">${icon('x')}</button></div>`;
     document.body.appendChild(w);
     const close = () => { w.querySelector('video').pause(); w.remove(); URL.revokeObjectURL(u); };
     w.querySelector('[data-x]').onclick = close;
@@ -398,12 +404,27 @@ export function renderCamera(room, ui) {
   const ctext = $('#ctext'), ctin = $('#ctextin');
   let tmax = 1;
   const layoutText = () => {
-    ctin.innerHTML = (room.script?.text || '').split(/\n\s*\n/).map(p => `<p>${C.esc(p.trim()).replace(/\n/g, '<br>')}</p>`).join('');
+    ctin.innerHTML = room.parsed.html;
     const H = ctext.clientHeight;
     ctin.style.paddingTop = (H * 0.35) + 'px'; ctin.style.paddingBottom = (H * 0.65) + 'px';
     tmax = Math.max(1, ctin.offsetHeight - H);
   };
   layoutText(); onCleanup(room.sub('script', layoutText));
+
+  // Kontrol dari Studio: resolusi, fps, lensa.
+  let lastCtl = (room.devices[room.id] && room.devices[room.id].ctl && room.devices[room.id].ctl.at) || 0;
+  const onCtl = async () => {
+    const me = room.devices[room.id];
+    const ctl = me && me.ctl;
+    if (!ctl || !ctl.at || ctl.at <= lastCtl || rec) return;
+    lastCtl = ctl.at;
+    let restart = false;
+    if (ctl.res && ctl.res !== res && RES[ctl.res]) { res = ctl.res; setPref('res', res); restart = true; }
+    if (ctl.fps && +ctl.fps !== fps) { fps = +ctl.fps; setPref('fps', fps); restart = true; }
+    if (restart) await start();
+    if (ctl.lens && ctl.lens !== curLens) await pickLens(lensItems.find(l => l.name === ctl.lens));
+  };
+  onCleanup(room.sub('devices', onCtl));
 
   const onState = () => {
     const s = room.st, r = s.rec || {};
@@ -426,7 +447,7 @@ export function renderCamera(room, ui) {
     const s = room.st;
     const left = C.countdownLeft(s, now);
     const cd = $('#cd'); cd.hidden = left <= 0; if (left > 0) cd.textContent = Math.ceil(left / 1000);
-    if (showText) ctin.style.transform = `translate3d(0,${(-C.posAt(s, now, room.words) * tmax).toFixed(1)}px,0)`;
+    if (showText) ctin.style.transform = `translate3d(0,${(-room.pos(now) * tmax).toFixed(1)}px,0)`;
     raf = requestAnimationFrame(tick);
   };
   tick();
