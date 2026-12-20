@@ -34,6 +34,9 @@ export function renderCamera(room, ui) {
   let micId = pref('mic', '');
   let grid = pref('grid', '1') === '1';
   let showText = pref('text', '0') === '1';
+  let frame = pref('frame', 'off');
+  let levelOn = false, levelHandler = null;
+  const FRAMES = ['off', '1:1', '4:5', '16:9'];
   let stream = null, rec = null, chunks = [], recStart = 0, recN = 0, torchOn = false, zoomVal = 1;
   let caps = {}, audioCtx = null, analyser = null, meterSrc = null;
   const mime = pickMime();
@@ -42,6 +45,8 @@ export function renderCamera(room, ui) {
   <div class="cam">
     <video id="v" playsinline muted autoplay></video>
     <div class="cam-grid" id="grid"></div>
+    <div class="frame-guide" id="fguide" hidden></div>
+    <div class="level" id="level" hidden><i></i></div>
     <div class="focus-ring" id="ring" hidden></div>
     <div class="cam-text" id="ctext" hidden><div class="cam-text-in" id="ctextin"></div></div>
     <div class="cd small" id="cd" hidden></div>
@@ -56,6 +61,8 @@ export function renderCamera(room, ui) {
       <button class="pill" id="gridb">Grid</button>
       <button class="pill" id="textb">Teks</button>
       <button class="pill" id="torch" hidden>Lampu</button>
+      <button class="pill" id="frameb">Bingkai</button>
+      <button class="pill" id="levelb">Level</button>
       <span class="meter" title="Level suara"><i id="lvl"></i></span>
     </div>
     <div class="cam-msg" id="msg" hidden></div>
@@ -84,6 +91,11 @@ export function renderCamera(room, ui) {
     $('#gridb').classList.toggle('on', grid); $('#grid').hidden = !grid;
     $('#textb').classList.toggle('on', showText); $('#ctext').hidden = !showText;
     $('#torch').classList.toggle('on', torchOn);
+    $('#frameb').textContent = frame === 'off' ? 'Bingkai' : 'Bingkai ' + frame;
+    $('#frameb').classList.toggle('on', frame !== 'off');
+    const fg = $('#fguide'); fg.hidden = frame === 'off';
+    if (frame !== 'off') { const [a, b] = frame.split(':').map(Number); fg.style.setProperty('--ar', `${a}/${b}`); }
+    $('#levelb').classList.toggle('on', levelOn); $('#level').hidden = !levelOn;
   };
   updChips();
   const presence = () => room.setPresence({ cam: { ready: !!stream, rec: !!rec, fmt: `${RES_LABEL[res]}${fps}`, n: recN || 0 } });
@@ -119,6 +131,7 @@ export function renderCamera(room, ui) {
     torchOn = false;
     zoomVal = (vt.getSettings && vt.getSettings().zoom) || 1;
     setupExposure();
+    applyWB();
     await buildLenses();
     setupMeter();
     updChips(); presence();
@@ -159,6 +172,13 @@ export function renderCamera(room, ui) {
     });
   }
 
+  function applyWB() {
+    const vt = stream && stream.getVideoTracks()[0];
+    if (!vt || !caps.whiteBalanceMode) return;
+    const v = pref('wb', 'auto');
+    const adv = v === 'auto' ? { whiteBalanceMode: 'continuous' } : { whiteBalanceMode: 'manual', colorTemperature: +v };
+    vt.applyConstraints({ advanced: [adv] }).catch(() => {});
+  }
   function setupExposure() {
     const e = caps.exposureCompensation;
     const box = $('#exp'), r = $('#expr');
@@ -204,6 +224,23 @@ export function renderCamera(room, ui) {
   $('#textb').onclick = () => { showText = !showText; setPref('text', showText ? '1' : '0'); updChips(); layoutText(); };
   $('#torch').onclick = async () => { try { torchOn = !torchOn; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); } catch { torchOn = false; } updChips(); };
   $('#fmt').onclick = () => openSettings();
+  $('#frameb').onclick = () => { frame = FRAMES[(FRAMES.indexOf(frame) + 1) % FRAMES.length]; setPref('frame', frame); updChips(); };
+  $('#levelb').onclick = async () => {
+    if (levelOn) { levelOn = false; window.removeEventListener('deviceorientation', levelHandler); updChips(); return; }
+    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) { const p = await DeviceOrientationEvent.requestPermission(); if (p !== 'granted') return; } } catch { return; }
+    levelOn = true;
+    const li = $('#level i');
+    levelHandler = e => {
+      const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+      let tilt = ang === 0 || ang === 180 ? (e.gamma || 0) : (e.beta || 0);
+      if (ang === 180 || ang === -90 || ang === 270) tilt = -tilt;
+      li.style.transform = `rotate(${(-tilt).toFixed(1)}deg)`;
+      $('#level').classList.toggle('flat', Math.abs(tilt) < 1);
+    };
+    window.addEventListener('deviceorientation', levelHandler);
+    updChips();
+  };
+  onCleanup(() => { if (levelHandler) window.removeEventListener('deviceorientation', levelHandler); });
   $('#rec').onclick = () => { resumeAudio(); mainAction(true); };
   $('#gal').onclick = () => openGallery();
 
@@ -220,6 +257,7 @@ export function renderCamera(room, ui) {
       <div class="sheet-h"><b>Pengaturan kamera</b><span class="muted small">Sekarang: ${set.width || '?'}×${set.height || '?'} · ${Math.round(set.frameRate || 0)} fps</span></div>
       <div class="row seg"><span class="lbl">Resolusi</span>${['720', '1080', '2160'].map(r => `<button data-res="${r}" class="${r === res ? 'on' : ''}">${RES_LABEL[r]}</button>`).join('')}</div>
       <div class="row seg"><span class="lbl">Frame rate</span>${[24, 30, 60].map(f => `<button data-fps="${f}" class="${f === fps ? 'on' : ''}">${f}</button>`).join('')}</div>
+      ${caps.whiteBalanceMode && caps.whiteBalanceMode.includes('manual') && caps.colorTemperature ? `<label class="row"><span class="lbl">White balance</span><select id="wb"><option value="auto">Otomatis</option>${[3200, 4000, 5000, 5600, 6500].filter(k => k >= caps.colorTemperature.min && k <= caps.colorTemperature.max).map(k => `<option value="${k}" ${String(k) === pref('wb', 'auto') ? 'selected' : ''}>${k}K</option>`).join('')}</select></label>` : ''}
       <label class="row"><span class="lbl">Mikrofon</span><select id="mic"><option value="">Bawaan sistem</option>${mics.map(m => `<option value="${C.esc(m.deviceId)}" ${m.deviceId === micId ? 'selected' : ''}>${C.esc(m.label || 'Mikrofon')}</option>`).join('')}</select></label>
       <p class="muted small">Kalau HP tidak sanggup, browser otomatis memakai format terdekat. Angka "Sekarang" di atas menunjukkan format yang benar-benar dipakai. DJI Mic yang tersambung ke HP biasanya muncul di daftar mikrofon.</p>
       <p class="muted small">Tidak tersedia dari browser: mode Sinematik, Action mode, ProRes/Log, HDR Dolby Vision, dan tombol Camera Control.</p>
@@ -230,6 +268,8 @@ export function renderCamera(room, ui) {
     w.querySelectorAll('[data-res]').forEach(b => b.onclick = () => { res = b.dataset.res; setPref('res', res); changed = true; w.querySelectorAll('[data-res]').forEach(x => x.classList.toggle('on', x === b)); });
     w.querySelectorAll('[data-fps]').forEach(b => b.onclick = () => { fps = +b.dataset.fps; setPref('fps', fps); changed = true; w.querySelectorAll('[data-fps]').forEach(x => x.classList.toggle('on', x === b)); });
     w.querySelector('#mic').onchange = e => { micId = e.target.value; setPref('mic', micId); changed = true; };
+    const wb = w.querySelector('#wb');
+    if (wb) wb.onchange = () => { setPref('wb', wb.value); applyWB(); };
     const close = () => { w.remove(); if (changed) start(); };
     w.querySelector('[data-x]').onclick = close;
     w.addEventListener('click', e => { if (e.target === w) close(); });

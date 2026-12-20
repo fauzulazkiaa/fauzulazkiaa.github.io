@@ -63,7 +63,7 @@ function openRoom(code) {
     r.emit(key);
   }));
   sync.onConnection(ok => { r.connected = ok; r.emit('conn'); });
-  r.setPresence = sync.presence(r.id, { name: r.name, role: 'lobby', v: VERSION });
+  r.setPresence = sync.presence(r.id, { name: r.name, role: 'lobby', v: VERSION, desk: isDesktop() });
   localStorage.setItem(K('lastRoom'), code);
   room = r;
   return r;
@@ -71,14 +71,19 @@ function openRoom(code) {
 function setRole(role) { room.role = role; room.setPresence({ role, name: room.name }); }
 
 // ---------- Peran otomatis ----------
+const isDesk = x => x && x.desk;
 const isDesktop = () => !(navigator.maxTouchPoints > 0) && matchMedia('(pointer:fine)').matches && innerWidth >= 900;
 function autoRole() {
   const mine = localStorage.getItem(K('myRole'));
   if (mine && ROLE_LABEL[mine]) return mine;
   if (isDesktop()) return 'studio';
-  const taken = new Set(Object.entries(room.devices || {}).filter(([id]) => id !== room.id).map(([, d]) => d.role));
-  for (const r of ['prompter', 'camera', 'remote']) if (!taken.has(r)) return r;
-  return 'remote';
+  // Peran yang sudah dipakai perangkat lain. Perangkat yang masuk bersamaan dibagi berurutan.
+  const d = room.devices || {};
+  const taken = new Set(Object.entries(d).filter(([id, x]) => id !== room.id && x.role !== 'lobby').map(([, x]) => x.role));
+  const free = ['prompter', 'camera', 'remote'].filter(r => !taken.has(r));
+  const waiting = Object.entries(d).filter(([id, x]) => id === room.id || (x.role === 'lobby' && !isDesk(x))).map(([id]) => id).sort();
+  const i = Math.max(0, waiting.indexOf(room.id));
+  return free[i] || 'remote';
 }
 
 // ---------- Router ----------
