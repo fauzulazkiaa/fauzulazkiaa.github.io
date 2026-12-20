@@ -78,6 +78,8 @@ export function makeActions(sync, getState, getWords) {
 
 export function uid() {
   // Per tab, supaya dua tab di satu laptop tetap terhitung dua perangkat.
+  const dev = new URLSearchParams(location.search).get('dev');
+  if (dev && /^[a-z0-9]{1,8}$/.test(dev)) return 'd' + dev;
   let id = sessionStorage.getItem('prompter:id');
   if (!id) { id = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('prompter:id', id); }
   return id;
