@@ -43,7 +43,7 @@ function firebaseSync(code, cfg) {
       return u;
     },
     onConnection(cb) { connCbs.push(cb); },
-    update(key, partial) { return update(ref(db, `${root}/${key}`), partial).catch(e => report(key, e)); },
+    update(key, partial) { try { return update(ref(db, `${root}/${key}`), JSON.parse(JSON.stringify(partial))).catch(e => report(key, e)); } catch (e) { report(key, e); return Promise.resolve(); } },
     set(key, val) { return set(ref(db, `${root}/${key}`), val).catch(e => report(key, e)); },
     // Pesan sekali-kirim (untuk pratinjau kamera). Hanya pesan baru yang diteruskan.
     send(channel, msg) {
@@ -67,7 +67,7 @@ function firebaseSync(code, cfg) {
       set(me, { ...info, seen: serverTimestamp() });
       clearInterval(beat);
       beat = setInterval(() => update(me, { seen: serverTimestamp() }), 30000);
-      return next => { meInfo = { ...meInfo, ...next }; update(me, { ...next, seen: serverTimestamp() }); };
+      return next => { next = JSON.parse(JSON.stringify(next)); meInfo = { ...meInfo, ...next }; update(me, { ...next, seen: serverTimestamp() }); };
     },
     close() {
       clearInterval(beat);
