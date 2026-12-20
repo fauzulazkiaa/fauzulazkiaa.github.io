@@ -61,7 +61,7 @@ h2{font-weight:500;font-size:20px;margin:26px 0 12px;letter-spacing:-.01em}
 .devs li:first-child{border-top:0}
 .devs em{color:var(--muted);font-style:normal}
 .dr{font-size:13px;color:var(--muted)}
-.dr.prompter,.dr.remote,.dr.camera,.dr.studio{color:var(--fg)}
+.dr.r-prompter,.dr.r-remote,.dr.r-camera,.dr.r-studio{color:var(--fg)}
 .rename{display:flex;flex-direction:column;gap:6px;margin-top:12px}
 .rename input{background:#000;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 

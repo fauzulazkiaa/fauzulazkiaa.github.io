@@ -132,7 +132,7 @@ function devicesHTML() {
   const d = room.devices || {};
   const ids = Object.keys(d).sort((a, b) => (d[a].name || '').localeCompare(d[b].name || ''));
   if (!ids.length) return '<p class="muted small">Belum ada perangkat.</p>';
-  return `<ul class="devs">${ids.map(id => `<li><span class="dn">${C.esc(d[id].name || 'Perangkat')}${id === room.id ? ' <em>(ini)</em>' : ''}</span><span class="dr ${C.esc(d[id].role)}">${ROLE_LABEL[d[id].role] || '—'}</span></li>`).join('')}</ul>`;
+  return `<ul class="devs">${ids.map(id => `<li><span class="dn">${C.esc(d[id].name || 'Perangkat')}${id === room.id ? ' <em>(ini)</em>' : ''}</span><span class="dr r-${C.esc(d[id].role)}">${ROLE_LABEL[d[id].role] || '—'}</span></li>`).join('')}</ul>`;
 }
 
 function cameraCount() {
