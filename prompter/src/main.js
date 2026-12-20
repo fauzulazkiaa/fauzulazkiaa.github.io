@@ -596,3 +596,8 @@ function renderCamera() {
 }
 
 route();
+if (/[?&]debug/.test(location.search)) setInterval(() => {
+  const el = document.elementFromPoint(20, 200);
+  const el2 = document.elementFromPoint(5, 8);
+  document.title = 'DBG ' + (el ? el.tagName + '.' + el.className : 'none') + ' | ' + (el2 ? el2.tagName + '.' + el2.className + ':' + (el2.textContent || '').slice(0, 30) : 'none') + ' | ' + document.body.className + ' ' + innerWidth + 'x' + innerHeight;
+}, 1000);
