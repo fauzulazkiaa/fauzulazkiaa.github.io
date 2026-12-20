@@ -6,5 +6,5 @@
 <script>
 const code = (location.hash.slice(1) || 'UJI01');
 const roles = (new URLSearchParams(location.search).get('r') || 'remote,prompter,lobby').split(',');
-['a','b','c'].forEach((id,i)=>{ document.getElementById(id).src = 'index.html?dev=' + (i+1) + '#' + code + (roles[i] && roles[i] !== 'lobby' ? '/' + roles[i] : ''); });
+['a','b','c'].forEach((id,i)=>{ document.getElementById(id).src = 'index.html?dev=' + (i+1) + '&t=' + Date.now() + '#' + code + (roles[i] && roles[i] !== 'lobby' ? '/' + roles[i] : ''); });
 </script>
